@@ -1,0 +1,83 @@
+namespace atoll
+
+struct Patch {
+    start: u64,
+    size: u64,
+    literal: std.bytes.Bytes = std.bytes.Bytes.new(),
+    offset: u64 = 0,
+    count: u64 = 0
+}
+
+struct Changes {
+    patches: Vec<Patch> = []
+}
+
+fn replace_bytes(mut changes: Changes, at: u64, data: std.bytes.Bytes) {
+    changes.patches.push(Patch { start: at, size: data.len(), literal: data })
+}
+
+fn patch_runs(mut changes: Changes, d: Layout, chain: Chain, length: u64) {
+    for run in extents(d, chain, length) {
+        changes.patches.push(Patch {
+            start: run.physical,
+            size: run.clusters * unit(d),
+            offset: run.logical,
+            count: run.bytes
+        })
+    }
+}
+
+fn patch_tables(mut changes: Changes, d: Layout, fat: std.bytes.Bytes) {
+    for n: u64 in 0..d.geo.copies {
+        let start = (d.geo.reserved + n * d.geo.table) * d.geo.sector
+        replace_bytes(mut changes, start, fat)
+    }
+}
+
+fn order_patches(changes: Changes, length: u64, payload: u64) -> Vec<u64> fails { Invalid } {
+    let offsets: Vec<u64> = []
+    let indexes: Map<u64, u64> = Map.new()
+    for i: u64 in 0..changes.patches.len() {
+        let p = changes.patches[i]
+        if p.size == 0 || p.start > length || p.size > length - p.start {
+            fail Invalid { why: "edit extends outside image" }
+        }
+        if p.offset > payload || p.count > payload - p.offset || p.count > p.size {
+            fail Invalid { why: "invalid payload extent" }
+        }
+        if p.literal.len() > p.size || (p.count > 0 && p.literal.len() > 0) {
+            fail Invalid { why: "invalid literal extent" }
+        }
+        if indexes.contains_key(p.start) { fail Invalid { why: "duplicate edit offset" } }
+        offsets.push(p.start)
+        indexes.insert(p.start, i)
+    }
+    offsets.sort()
+    let order: Vec<u64> = []
+    let end: u64 = 0
+    for start in offsets {
+        if start < end { fail Invalid { why: "overlapping edits" } }
+        let i = indexes.get(start) ?? 0u64
+        order.push(i)
+        end = start + changes.patches[i].size
+    }
+    order
+}
+
+fn write_copy(image: std.os.Fd, length: u64, src: std.os.Fd, payload: u64, changes: Changes, output: str) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let order = order_patches(changes, length, payload)?
+    let pad = zeros(65536)
+    let dst = std.sys.Fs.open(output, .CreateNew)?
+    defer { let _ = try std.sys.Fs.close(move dst) }
+    let position: u64 = 0
+    for index in order {
+        let patch = changes.patches[index]
+        transfer(image, dst, position, patch.start - position)?
+        if patch.count != 0 { transfer(src, dst, patch.offset, patch.count)? }
+        if patch.literal.len() != 0 { std.sys.Fs.write_all(dst, patch.literal.view_of())? }
+        write_zeros(dst, patch.size - patch.count - patch.literal.len(), pad.view_of())?
+        position = patch.start + patch.size
+    }
+    transfer(image, dst, position, length - position)?
+    std.sys.Fs.sync(dst)?
+}
