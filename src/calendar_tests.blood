@@ -1,0 +1,37 @@
+namespace atoll
+
+test "creation hundredths preserve odd seconds but modification rounds down" {
+    let time = try { local_time("2000-02-29T23:59:59.99")? } catch { _ => FatTime {} }
+    let raw = slot_record("TIME    TXT", 32, 24, 4, 12)
+    set_times(mut raw, time)
+    let times = read_times(raw.view_of())
+    assert times.created.fine == 199
+    assert time_text(times.created, false, true) == "2000-02-29T23:59:59.99"
+    assert time_text(times.modified, false, false) == "2000-02-29T23:59:58"
+    assert time_text(times.accessed, true, false) == "2000-02-29"
+    assert raw.get(12) == 24 && word(raw.view_of(), 26) == 4 && raw.get(28) == 12
+}
+
+test "FAT year and calendar boundaries" {
+    let epoch = try { local_time("1980-01-01T00:00:00")? } catch { _ => FatTime {} }
+    assert epoch.date == 33 && epoch.clock == 0 && epoch.fine == 0
+    let last = try { local_time("2107-12-31T23:59:59.99")? } catch { _ => FatTime {} }
+    assert time_text(last, false, true) == "2107-12-31T23:59:59.99"
+    assert valid_date(1980, 2, 29) && !valid_date(2100, 2, 29)
+    assert !valid_date(1979, 12, 31) && !valid_date(2108, 1, 1)
+    assert !valid_date(2025, 11, 31) && !valid_date(2024, 0, 1)
+}
+
+test "invalid wall clock inputs fail without implicit timezone conversion" {
+    for s in ["2024-02-30T12:15:12", "2024-06-01T23:59:60", "2024-01-01T00:00:00Z", "2024-01-01 12:00:00", "2024-01-01T24:00:00", "2024-01-01T09:00:00.1"] {
+        let failed = try { let _ = local_time(s)?; false } catch { _ => true }
+        assert failed
+    }
+}
+
+test "zero times are absent and bad bit fields are explicit" {
+    assert time_text(FatTime {}, false, false) == "-"
+    for value in [FatTime { clock: 1 }, FatTime { date: 33, fine: 200 }, FatTime { date: 33, clock: 31 }, FatTime { date: 33, clock: 65535 }, FatTime { date: 511 }] {
+        assert time_text(value, false, true) == "invalid"
+    }
+}

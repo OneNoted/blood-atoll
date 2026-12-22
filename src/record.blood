@@ -45,9 +45,7 @@ fn new_record(name: ShortName, flags: u8, id: u64, size: u64) -> std.bytes.Bytes
     stamp(mut raw, 0, name.field)
     raw.set(11, flags)
     raw.set(12, name.casing)
-    put_word(mut raw, 16, 33)
-    put_word(mut raw, 18, 33)
-    put_word(mut raw, 24, 33)
+    set_times(mut raw, FatTime { date: 33 })
     put_word(mut raw, 26, id)
     put_dword(mut raw, 28, size)
     raw
