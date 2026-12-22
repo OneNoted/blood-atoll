@@ -64,6 +64,16 @@ mise run run -- move ready.img /docs "/Field notes" renamed.img
 mise run run -- tree renamed.img
 ```
 
+## Move a collection between disk sizes
+
+```sh
+mise run run -- estimate ready.img fat32:64
+mise run run -- repack ready.img fat32:64 compact.img
+mise run run -- compare ready.img compact.img
+```
+
+Every live file becomes contiguous. The [migration guide](docs/releases/v0.10.0.md) covers metadata, extent limits and the `--files` comparison mode. Repacking relocates pinned files. Use the original deployment manifest for hardware that expects fixed offsets.
+
 ## Inventory and tag a build
 
 ```sh
@@ -125,6 +135,6 @@ The checker verifies allocation, directory links and VFAT name sequences. It ski
 
 Run `mise run maps` for a Python cross-check of every sector, including bad clusters and slack.
 
-With `mkfs.fat`, `fsck.fat`, `mdir`, `mattrib`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets. Run `mise run formats` for the reverse direction, including eight fresh images populated by mtools. Run `mise run edits` for full-volume replacement and fragmented subdirectory checks. Run `mise run names` with a UTF-8 locale for multilingual directory moves and VFAT encoding checks. Run `mise run metadata` for directory attributes, labels and timestamps. Run `mise run deploy` for deterministic builds, a fragmented FAT16 payload and seven deliberate byte mismatches. Run `mise run wide` for FAT32 inspection and formatting, and `mise run wide-edits` for FAT32 changes and pinned deployments. With a C99 compiler, `mise run firmware` compiles and exercises a sector reader against built images.
+With `mkfs.fat`, `fsck.fat`, `mdir`, `mattrib`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets. Run `mise run formats` for the reverse direction, including eight fresh images populated by mtools. Run `mise run edits` for full-volume replacement and fragmented subdirectory checks. Run `mise run names` with a UTF-8 locale for multilingual directory moves and VFAT encoding checks. Run `mise run metadata` for directory attributes, labels and timestamps. Run `mise run deploy` for deterministic builds, a fragmented FAT16 payload and seven deliberate byte mismatches. Run `mise run wide` for FAT32 inspection and formatting, and `mise run wide-edits` for FAT32 changes and pinned deployments. Run `mise run repack` for cross-width migrations and byte comparisons. With a C99 compiler, `mise run firmware` compiles and exercises a sector reader against built images.
 
 [Release notes](docs/releases/)
