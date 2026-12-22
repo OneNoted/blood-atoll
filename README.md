@@ -42,6 +42,17 @@ mise run run -- move ready.img /docs "/Field notes" renamed.img
 mise run run -- tree renamed.img
 ```
 
+## Inventory and tag a build
+
+```sh
+mise run run -- set ready.img /docs/notes.txt marked.img --at=2024-02-29T11:03:05.67 --attr=+R-A
+mise run run -- stat marked.img /docs/notes.txt
+mise run run -- volume marked.img release.img --label=RELEASE --id=0123ABCD
+mise run run -- inventory release.img
+```
+
+See the [metadata guide](docs/releases/v0.5.0.md) for timestamp precision, read-only flags and label changes.
+
 ## Examine an image
 
 Work in a trusted directory with stable regular files. Use a copy of the complete volume starting at its boot sector. Leave the image unmounted and unchanged while a command runs. To try the tools without an existing disk, create a floppy with dosfstools and put a file on it with mtools.
@@ -76,6 +87,6 @@ The checker verifies allocation, directory links and VFAT name sequences. It ski
 
 ## Interoperability
 
-With `mkfs.fat`, `fsck.fat`, `mdir`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets. Run `mise run formats` for the reverse direction, including eight fresh images populated by mtools. Run `mise run edits` for full-volume replacement and fragmented subdirectory checks. Run `mise run names` with a UTF-8 locale for multilingual directory moves and VFAT encoding checks.
+With `mkfs.fat`, `fsck.fat`, `mdir`, `mattrib`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets. Run `mise run formats` for the reverse direction, including eight fresh images populated by mtools. Run `mise run edits` for full-volume replacement and fragmented subdirectory checks. Run `mise run names` with a UTF-8 locale for multilingual directory moves and VFAT encoding checks. Run `mise run metadata` for directory attributes, labels and timestamps.
 
 [Release notes](docs/releases/)
