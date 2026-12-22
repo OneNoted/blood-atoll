@@ -40,7 +40,7 @@ fn table_sector(d: Layout, copy_number: u64) -> u64 fails { Invalid } {
 
 fn table_copy(fd: std.os.Fd, d: Layout, copy_number: u64) -> std.bytes.Bytes needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let start = table_sector(d, copy_number)?
-    read_exact(fd, start * d.geo.sector, d.geo.table * d.geo.sector)?
+    read_volume(fd, d, start * d.geo.sector, d.geo.table * d.geo.sector)?
 }
 
 fn audit_copy(fd: std.os.Fd, d: Layout, header: [u8], bytes: [u8], n: u64) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {

@@ -34,6 +34,7 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     if action == "boots" { return boot_report(fd, length, job.offset)? }
     if action == "restore" && job.boot_source { return restore_boot(fd, length, job)? }
     let header = read_exact(fd, 0, 512)?
+    if action == "import" { return import_volume(fd, header.view_of(), length, job)? }
     if action == "volumes" { return volume_table(fd, header.view_of(), length)? }
     let disk = boot(header.view_of(), length)?
     if action == "info" { return "${describe(disk)}\n${volume_identity(disk, header.view_of())}" }

@@ -18,11 +18,11 @@ fn open_folder(fd: std.os.Fd, d: Layout, book: Catalog, parent: Chain) -> Folder
 }
 
 fn folder_bytes(fd: std.os.Fd, d: Layout, chain: Chain) -> std.bytes.Bytes needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    if chain.ids.len() == 0 { return read_exact(fd, d.root * d.geo.sector, d.geo.root_slots * 32)? }
+    if chain.ids.len() == 0 { return read_volume(fd, d, d.root * d.geo.sector, d.geo.root_slots * 32)? }
     let size = chain.ids.len() * unit(d)
     let buf = std.bytes.Bytes.with_capacity(size)
     for run in extents(d, chain, size) {
-        let part = read_exact(fd, run.physical, run.bytes)?
+        let part = read_volume(fd, d, run.physical, run.bytes)?
         buf.push_bytes(part.view_of())
     }
     buf

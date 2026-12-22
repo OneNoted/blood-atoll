@@ -45,6 +45,13 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
         return job
     }
     if (action == "audit" || action == "lost" || action == "volumes") && args.len() == 2 { return job }
+    if action == "import" && args.len() == 4 {
+        if args[2].len != 1 { fail Invalid { why: "expected slot 0 to 4" } }
+        job.count = decimal(args[2])?
+        if job.count > 4 { fail Invalid { why: "expected slot 0 to 4" } }
+        job.output = args[3]
+        return job
+    }
     if action == "reconnect" && args.len() == 4 {
         job.path = args[2]
         job.output = args[3]

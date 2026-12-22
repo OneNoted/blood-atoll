@@ -53,7 +53,7 @@ fn primary_parts(raw: [u8], length: u64) -> Vec<Partition> fails { Invalid } {
 fn choose_partition(parts: Vec<Partition>, slot: u64) -> Partition fails { Invalid } {
     for part in parts {
         if part.slot != slot { continue }
-        if partition_bits(part.kind) == 0 {
+        if part.slot != 0 && partition_bits(part.kind) == 0 {
             fail Invalid { why: "slot $slot is not a supported primary FAT partition" }
         }
         return part

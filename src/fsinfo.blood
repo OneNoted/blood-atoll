@@ -21,9 +21,10 @@ fn fsinfo_notice(d: Layout, bytes: [u8], space: Space) -> str fails { Invalid } 
     message
 }
 
-fn boot_pair(fd: std.os.Fd, g: Geometry, header: [u8]) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn boot_pair(fd: std.os.Fd, d: Layout, header: [u8]) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let g = d.geo
     if g.backup != 0 {
-        let copy = read_exact(fd, g.backup * g.sector, 512)?
+        let copy = read_volume(fd, d, g.backup * g.sector, 512)?
         if !std.bytes.eq(copy.view_of(), header) {
             fail Invalid { why: "backup boot record disagrees with primary at sector ${g.backup}" }
         }
@@ -33,8 +34,8 @@ fn boot_pair(fd: std.os.Fd, g: Geometry, header: [u8]) needs { std.sys.Fs } fail
 fn reserved_check(fd: std.os.Fd, d: Layout, header: [u8], space: Space) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     if d.bits != 32 { return "" }
     let g = d.geo
-    boot_pair(fd, g, header)?
+    boot_pair(fd, d, header)?
     if g.fsinfo == 0 { return "" }
-    let info = read_exact(fd, g.fsinfo * g.sector, 512)?
+    let info = read_volume(fd, d, g.fsinfo * g.sector, 512)?
     fsinfo_notice(d, info.view_of(), space)?
 }

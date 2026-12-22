@@ -1,0 +1,23 @@
+namespace atoll
+
+test "metadata offsets are relative to the selected volume and exclude trailing padding" {
+    let disk = sample_disk(12, 2847)
+    disk.base = 1048576
+    let start = try { absolute_volume_offset(disk, 19 * 512, 224 * 32)? } catch { _ => 0u64 }
+    let end = try { absolute_volume_offset(disk, 1474560 - 512, 512)? } catch { _ => 0u64 }
+    let padded = try { let _ = absolute_volume_offset(disk, 1474560 - 512, 513)?; false } catch { _ => true }
+    let beyond = try { let _ = absolute_volume_offset(disk, 1474561, 0)?; false } catch { _ => true }
+    assert start == 1048576 + 19 * 512 && end == 1048576 + 1474560 - 512
+    assert padded && beyond
+}
+
+test "slot selection never falls back to another primary or raw image" {
+    let parts = [raw_part(2048)]
+    let raw = try { choose_partition(parts, 0)?.length } catch { _ => 0u64 }
+    let wrong = try { let _ = choose_partition(parts, 1)?; false } catch { _ => true }
+    assert raw == 2048 && wrong
+    assert request_ok(["import", "disk", "0", "volume"])
+    assert request_ok(["import", "disk", "4", "volume"])
+    assert !request_ok(["import", "disk", "01", "volume"])
+    assert !request_ok(["import", "disk", "5", "volume"])
+}

@@ -52,7 +52,7 @@ fn fix_summary(mut changes: Changes, at: u64, old: std.bytes.Bytes, hints: Hints
 fn restore_hints(fd: std.os.Fd, d: Layout, header: [u8], output: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let g = d.geo
     if d.bits != 32 || g.fsinfo == 0 { fail Invalid { why: "no declared FAT32 FSInfo sector" } }
-    boot_pair(fd, g, header)?
+    boot_pair(fd, d, header)?
     let bytes = tables(fd, d)?
     let _ = recovery_space(d, bytes.view_of())?
     let _ = catalog(fd, d, bytes.view_of())?

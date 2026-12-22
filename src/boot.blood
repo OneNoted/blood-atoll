@@ -21,7 +21,8 @@ copy struct Layout {
     bits: u64,
     root: u64,
     data: u64,
-    clusters: u64
+    clusters: u64,
+    base: u64 = 0
 }
 
 fn layout(g: Geometry, length: u64) -> Layout fails { Invalid } {

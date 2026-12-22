@@ -1,0 +1,31 @@
+namespace atoll
+
+fn absolute_volume_offset(d: Layout, offset: u64, size: u64) -> u64 fails { Invalid } {
+    let length = d.geo.sectors * d.geo.sector
+    if offset > length || size > length - offset {
+        fail Invalid { why: "read extends past the selected volume" }
+    }
+    d.base + offset
+}
+
+fn read_volume(fd: std.os.Fd, d: Layout, offset: u64, size: u64) -> std.bytes.Bytes needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let absolute = absolute_volume_offset(d, offset, size)?
+    read_exact(fd, absolute, size)?
+}
+
+fn import_volume(fd: std.os.Fd, first: [u8], length: u64, job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let parts = container_parts(first, length)?
+    let part = choose_partition(parts, job.count)?
+    let header = read_exact(fd, part.start, 512)?
+    let disk = probe_volume(header.view_of(), part)?
+    disk.base = part.start
+    let table = tables(fd, disk)?
+    let space = count_space(disk, table.view_of())?
+    if space.dirty || space.error { fail Invalid { why: "cannot import an unclean volume" } }
+    let advice = reserved_check(fd, disk, header.view_of(), space)?
+    let book = catalog(fd, disk, table.view_of())?
+    let size = disk.geo.sectors * disk.geo.sector
+    let region = Extent { physical: part.start, logical: 0, bytes: size, clusters: disk.clusters }
+    extract(fd, [region], job.output)?
+    "Imported FAT${disk.bits} from byte ${part.start}, $size bytes excluding ${part.length - size} padding bytes\n${summary(book)}$advice"
+}
