@@ -1,0 +1,73 @@
+namespace atoll
+
+fn simplify_alias(text: str, limit: u64) -> str {
+    let result = ""
+    for c in text.to_ascii_uppercase().chars() {
+        if result.len == limit { break }
+        if c == 32 || c == 46 { continue }
+        if c >= 127 || c == 43 || c == 44 || c == 59 || c == 61 || c == 91 || c == 93 {
+            result.push("_")
+        } else {
+            result.push_char(c)
+        }
+    }
+    result
+}
+
+fn alias_candidate(name: str, used: Map<str, bool>) -> ShortName fails { Invalid } {
+    let split = name.len
+    while split > 0 && name[split - 1] != 46 { split -= 1 }
+    let stem = name
+    let extension = ""
+    if split > 1 {
+        stem = name[0..split - 1]
+        extension = simplify_alias(name[split..name.len], 3)
+        if extension != "" { extension = ".$extension" }
+    }
+    let prefix = simplify_alias(stem, 6)
+    if prefix == "" { prefix = "_" }
+    for n: u64 in 1..16386 {
+        let suffix = "~$n"
+        let size = 8 - suffix.len
+        if size > prefix.len { size = prefix.len }
+        let base = prefix[0..size]
+        let candidate = "$base$suffix$extension"
+        if !used.contains_key(candidate) {
+            let result = short_name(candidate)?
+            result.display = name
+            return result
+        }
+    }
+    fail Invalid { why: "no unique alias available" }
+}
+
+fn choose_name(book: Catalog, parent: u64, name: str) -> ShortName fails { Invalid } {
+    let short = try { short_name(name)? } catch { _ => ShortName { field: "" } }
+    if short.field != "" { return short }
+    let units: Vec<u16> = std.utf16.utf8_to_utf16(name)
+    valid_units(units)?
+    let parts = name.split(".")
+    if reserved_name(parts[0].trim().to_uppercase()) { fail Invalid { why: "reserved DOS name" } }
+    let used: Map<str, bool> = Map.new()
+    for item in book.items {
+        if item.parent != parent { continue }
+        used.insert(item.entry.name.to_uppercase(), true)
+        used.insert(item.entry.short.to_uppercase(), true)
+    }
+    alias_candidate(name, used)?
+}
+
+fn named_sequence(name: ShortName, record: std.bytes.Bytes) -> std.bytes.Bytes fails { Invalid } {
+    if name.display == "" { return record }
+    let raw = encode_long(name.display, record.view_of())?
+    raw.push_bytes(record.view_of())
+    raw
+}
+
+fn tombstone(mut folder: Folder, e: Entry) {
+    let size = (e.long_count + 1) * 32
+    let offset = (e.slot - e.long_count) * 32
+    let dead = zeros(size)
+    for i: u64 in 0..e.long_count + 1 { dead.set(i * 32, 229u8) }
+    folder.raw = splice(folder.raw.view_of(), offset, dead.view_of())
+}

@@ -17,9 +17,7 @@ fn update_entry(d: Layout, fat: std.bytes.Bytes, folder: Folder, item: Item, rem
     release(mut table, d.bits, item.chain)
     let offset = item.entry.slot * 32
     if remove {
-        let tombstone = zeros(32)
-        tombstone.set(0, 229u8)
-        parent.raw = splice(parent.raw.view_of(), offset, tombstone.view_of())
+        tombstone(mut parent, item.entry)
     } else {
         let path = allocate(d, mut table, (size + unit(d) - 1) / unit(d))?
         patch_runs(mut changes, d, path, size)
@@ -37,7 +35,8 @@ fn plan_edit(d: Layout, fat: std.bytes.Bytes, folder: Folder, leaf: str, book: C
     if job.action == "put" || job.action == "mkdir" {
         if book.items.len() >= 8192 { fail Invalid { why: "entry limit reached" } }
         if item_index(book, job.path) < book.items.len() { fail Invalid { why: "volume path already exists" } }
-        return add_entry(d, fat, folder, short_name(leaf)?, job.action == "mkdir", size, book.dir_budget)?
+        let name = choose_name(book, first_id(folder.chain), leaf)?
+        return add_entry(d, fat, folder, name, job.action == "mkdir", size, book.dir_budget)?
     }
     let item = locate(book, job.path)?
     if (item.entry.flags & 1) != 0 { fail Invalid { why: "read-only entry" } }

@@ -15,6 +15,7 @@ fn target(book: Catalog, path: str) -> Target fails { Invalid } {
     if at == 1 { return Target { parent: Chain {}, name } }
     let folder = locate(book, path[0..at - 1])?
     if !folder.entry.directory { fail Invalid { why: "parent is not a directory" } }
+    if folder.path.len + name.len + 1 > 1024 { fail Invalid { why: "canonical path too long" } }
     if folder.depth >= 32 { fail Invalid { why: "directory depth limit exceeded" } }
     if (folder.entry.flags & 1) != 0 { fail Invalid { why: "read-only parent" } }
     Target { parent: folder.chain, name }
@@ -38,7 +39,7 @@ fn add_entry(d: Layout, fat: std.bytes.Bytes, folder: Folder, name: ShortName, d
     } else {
         patch_runs(mut changes, d, chain, size)
     }
-    let row = new_record(name, flags, first, size)
+    let row = named_sequence(name, new_record(name, flags, first, size))?
     insert_records(mut parent, d, mut table, room, row.view_of())?
     patch_folder(mut changes, d, parent)
     patch_tables(mut changes, d, table)
@@ -46,7 +47,6 @@ fn add_entry(d: Layout, fat: std.bytes.Bytes, folder: Folder, name: ShortName, d
 }
 
 fn install(fd: std.os.Fd, d: Layout, fat: std.bytes.Bytes, book: Catalog, job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    if book.long_slots != 0 { fail Invalid { why: "editing requires a short-name volume" } }
     let dest = target(book, job.path)?
     let raw = folder_bytes(fd, d, dest.parent)?
     let folder = Folder { chain: dest.parent, raw }

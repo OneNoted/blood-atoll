@@ -2,7 +2,8 @@ namespace atoll
 
 struct ShortName {
     field: str,
-    casing: u8 = 0
+    casing: u8 = 0,
+    display: str = ""
 }
 
 fn reserved_name(base: str) -> bool {
