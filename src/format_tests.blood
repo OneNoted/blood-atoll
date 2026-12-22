@@ -1,0 +1,30 @@
+namespace atoll
+
+fn creation_issue(args: Vec<str>) -> str {
+    try { let _ = creation(args)?; "" } catch { Invalid { why } => why }
+}
+
+test "format options can mix geometry and identity fields" {
+    let valid = try {
+        let job = creation(["format", "fat16:128", "sdk.img", "--slots=1024", "--id=FFff0001", "--label=plant 12", "--cluster=4096"])?
+        job.label == "PLANT 12   " && job.serial == 4294901761 && job.plan.disk.geo.root_slots == 1024 &&
+            job.output == "sdk.img" && unit(job.plan.disk) == 4096
+    } catch { _ => false }
+    assert valid
+}
+
+test "floppy serial and label are optional" {
+    let valid = try {
+        let job = creation(["format", "floppy:360", "out.img"])?
+        job.label == "NO NAME    " && job.serial == serial_number("41544f4c")?
+    } catch { _ => false }
+    assert valid
+}
+
+test "invalid format parameters cannot proceed to file creation" {
+    assert creation_issue(["format", "fat16:8", "out", "--id=0"]).contains("eight")
+    assert creation_issue(["format", "fat16:8", "out", "--id=0000000G"]).contains("hexadecimal")
+    assert creation_issue(["format", "fat16:8", "out", "--label="]).contains("empty")
+    assert creation_issue(["format", "fat16:8", "out", "--label=A", "--label=B"]).contains("duplicate")
+    assert creation_issue(["format", "floppy:720", "out", "--align=1"]).contains("fixed")
+}
