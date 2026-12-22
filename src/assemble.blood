@@ -1,0 +1,78 @@
+namespace atoll
+
+struct BuildImage {
+    changes: Changes = Changes {},
+    sources: Map<u64, str> = Map.new(),
+    order: Vec<u64> = [],
+    length: u64
+}
+
+fn build_folders(volume: Creation, plan: Blueprint) -> Vec<std.bytes.Bytes> fails { Invalid } {
+    let folders: Vec<std.bytes.Bytes> = []
+    let root = std.bytes.Bytes.new()
+    if volume.label != "NO NAME    " {
+        root = new_record(ShortName { field: volume.label }, 8u8, 0, 0)
+    }
+    folders.push(root)
+    for node in plan.nodes {
+        let first = first_id(node.chain)
+        let entry = node.entry
+        let child = std.bytes.Bytes.new()
+        if entry.directory {
+            let up: u64 = 0
+            if node.parent != 0 { up = first_id(plan.nodes[node.parent - 1].chain) }
+            child = dated_links(first, up, entry.time)
+        }
+        folders.push(child)
+        let record = new_record(node.name, entry.flags, first, entry.size)
+        set_times(mut record, entry.time)
+        let sequence = named_sequence(node.name, record)?
+        folders[node.parent].push_bytes(sequence.view_of())
+    }
+    for i: u64 in 0..folders.len() {
+        if folders[i].len() != plan.slots[i] * 32 {
+            fail Invalid { why: "directory size disagrees with placement" }
+        }
+        if i != 0 && !plan.nodes[i - 1].entry.directory { continue }
+        let size = volume.plan.disk.geo.root_slots * 32
+        if i != 0 { size = plan.nodes[i - 1].chain.ids.len() * unit(volume.plan.disk) }
+        if size < folders[i].len() { fail Invalid { why: "directory exceeds allocated space" } }
+        let padding = zeros(size - folders[i].len())
+        folders[i].push_bytes(padding.view_of())
+    }
+    folders
+}
+
+fn add_source(mut image: BuildImage, d: Layout, node: BuildNode) fails { Invalid } {
+    let first = image.changes.patches.len()
+    patch_runs(mut image.changes, d, node.chain, node.entry.size)
+    let offset: u64 = 0
+    for i: u64 in first..image.changes.patches.len() {
+        let run = image.changes.patches[i]
+        if run.offset != offset { fail Invalid { why: "source offsets out of sequence" } }
+        image.sources.insert(run.start, node.entry.source)
+        offset += run.count
+    }
+    if offset != node.entry.size { fail Invalid { why: "file exceeds allocation" } }
+}
+
+fn assemble(volume: Creation, deployment: Deployment) -> BuildImage fails { Invalid } {
+    let d = volume.plan.disk
+    let image = BuildImage { length: d.geo.sector * d.geo.sectors }
+    let boot = boot_record(volume.plan, volume.label, volume.serial)
+    replace_bytes(mut image.changes, 0, boot)
+    patch_tables(mut image.changes, d, deployment.fat)
+    let plan = deployment.plan
+    let folders = build_folders(volume, plan)?
+    replace_bytes(mut image.changes, d.root * d.geo.sector, folders[0])
+    for i: u64 in 0..plan.nodes.len() {
+        let node = plan.nodes[i]
+        if node.entry.directory {
+            patch_folder(mut image.changes, d, Folder { chain: node.chain, raw: folders[i + 1] })
+        } else {
+            add_source(mut image, d, node)?
+        }
+    }
+    image.order = order_patches(image.changes, image.length, image.length)?
+    image
+}

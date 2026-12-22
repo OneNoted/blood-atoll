@@ -52,10 +52,16 @@ fn new_record(name: ShortName, flags: u8, id: u64, size: u64) -> std.bytes.Bytes
 }
 
 fn dot_records(first: u64, parent: u64) -> std.bytes.Bytes {
+    dated_links(first, parent, FatTime { date: 33 })
+}
+
+fn dated_links(first: u64, parent: u64, time: FatTime) -> std.bytes.Bytes {
     let self_name = ShortName { field: ".          " }
     let parent_name = ShortName { field: "..         " }
     let raw = new_record(self_name, 16u8, first, 0)
     let up = new_record(parent_name, 16u8, parent, 0)
+    set_times(mut raw, time)
+    set_times(mut up, time)
     raw.push_bytes(up.view_of())
     raw
 }

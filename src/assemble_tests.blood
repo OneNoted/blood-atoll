@@ -1,0 +1,45 @@
+namespace atoll
+
+test "deployment directories round trip through the normal reader" {
+    let source = "volume\tfloppy:720\t--label=PORT\ntime\t2024-01-02T03:04:05.67\ndir\t/lib\ndir\t/lib/ext\npin\t30\timage\t/lib/ext/Driver bundle.bin\t+R"
+    let valid = try {
+        let spec = parse_manifest(source)?
+        spec.entries[2].size = 1025
+        let deployment = place_manifest(spec)?
+        let image = assemble(spec.volume, deployment)?
+        let patches = image.changes.patches
+        let root = directory(patches[3].literal.view_of(), 0, 0)?
+        let child = directory(patches[4].literal.view_of(), 2, 0)?
+        let nested = directory(patches[5].literal.view_of(), 3, 2)?
+        let payload = nested.entries[0]
+        let stamp = read_times(patches[5].literal.view_of())
+        root.label == "PORT" && root.entries[0].name == "lib" && child.entries[0].first == 3 &&
+            payload.name == "Driver bundle.bin" && payload.flags == 33 && payload.size == 1025 &&
+            payload.times.created.fine == 167 && stamp.created.fine == 167 &&
+            patches[6].start == 30 * 512 && patches[6].count == 1025 && patches[6].size == 2048 &&
+            image.sources.contains_key(30u64 * 512) && image.order.len() == 7
+    } catch { _ => false }
+    assert valid
+}
+
+test "empty build needs only reserved metadata patches" {
+    let valid = try {
+        let spec = parse_manifest("volume\tfat16:4")?
+        let image = assemble(spec.volume, place_manifest(spec)?)?
+        image.length == 4194304 && image.order.len() == 4 &&
+            image.changes.patches[3].literal.len() == 16384
+    } catch { _ => false }
+    assert valid
+}
+
+test "fragmented payload sources are retained for every extent" {
+    let valid = try {
+        let spec = parse_manifest("volume\tfloppy:360\nbad\t170\t1\nfile\tbig\t/BIG")?
+        spec.entries[0].size = 300 * 1024
+        let image = assemble(spec.volume, place_manifest(spec)?)?
+        let runs = image.changes.patches
+        runs.len() == 6 && runs[4].count == 168 * 1024 && runs[5].offset == runs[4].count &&
+            image.sources.contains_key(runs[4].start) && image.sources.contains_key(runs[5].start)
+    } catch { _ => false }
+    assert valid
+}
