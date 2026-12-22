@@ -19,6 +19,7 @@ fn usage() -> str {
     text.push("  volume IMAGE OUT [--label=NAME | --clear] [--id=HEX8]\n")
     text.push("  set IMAGE /PATH OUT [--attr=+RHS-A] [--at=YYYY-MM-DDTHH:MM:SS.cc]\n")
     text.push("  stat IMAGE /PATH       inspect timestamps and storage\n")
+    text.push("  snapshot IMAGE OUT     export a JSON volume index without payloads\n")
     text.push("  inventory IMAGE        list attributes and dates as TSV\n")
     text.push("  fragment IMAGE       inspect free runs, chain breaks and slack\n")
     text.push("  fit IMAGE BYTES      preview payload extents before put\n")

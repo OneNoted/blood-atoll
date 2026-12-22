@@ -27,6 +27,10 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
     }
     let action = args[0]
     let job = Request { action, image: args[1] }
+    if action == "snapshot" && args.len() == 3 {
+        job.output = args[2]
+        return job
+    }
     if action == "boots" && args.len() <= 3 {
         if args.len() == 3 { job.offset = boot_address(args[2])? }
         return job
