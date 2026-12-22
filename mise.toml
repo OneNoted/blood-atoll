@@ -56,3 +56,6 @@ run = "python3 tools/recovery.py"
 
 [tasks.atlas]
 run = "node tools/atlas.mjs"
+
+[tasks.snapshots]
+run = "python3 tools/snapshots.py"
