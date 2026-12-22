@@ -58,29 +58,44 @@ fn floppy(kib: u64) -> Plan fails { Invalid } {
     Plan { disk: solve(g, 12, 1)?, heads: 2, track, drive: 0 }
 }
 
-fn fat16(mib: u64, opt: FormatOptions) -> Plan fails { Invalid } {
-    if mib < 4 || mib > 512 { fail Invalid { why: "FAT16 capacity must be 4 to 512 MiB" } }
+fn disk_geometry(mib: u64, opt: FormatOptions, target: u64) -> Geometry fails { Invalid } {
     let align = opt.alignment
     if align == 0 || align > 32 || (align & (align - 1)) != 0 {
         fail Invalid { why: "alignment must be a power of two from 1 to 32 sectors" }
     }
-    if opt.slots == 0 || opt.slots > 8192 || opt.slots % (16 * align) != 0 {
-        fail Invalid { why: "root slots must fill aligned blocks and fit in 8192 entries" }
-    }
     let size = opt.cluster
     if size == 0 {
         size = 512
-        while size * 32768 < mib * 1048576 { size *= 2 }
+        while size * target < mib * 1048576 { size *= 2 }
     }
     if size < 512 || size > 32768 || (size & (size - 1)) != 0 {
         fail Invalid { why: "cluster bytes must be a power of two from 512 to 32768" }
     }
-    let g = Geometry {
+    Geometry {
         group: size / 512,
         sectors: mib * 2048,
         media: 248,
         reserved: align,
         root_slots: opt.slots
     }
-    Plan { disk: solve(g, 16, align)?, track: 32, heads: 64, drive: 128 }
+}
+
+fn fat16(mib: u64, opt: FormatOptions) -> Plan fails { Invalid } {
+    if mib < 4 || mib > 512 { fail Invalid { why: "FAT16 capacity must be 4 to 512 MiB" } }
+    let g = disk_geometry(mib, opt, 32768)?
+    if opt.slots == 0 || opt.slots > 8192 || opt.slots % (16 * opt.alignment) != 0 {
+        fail Invalid { why: "root slots must fill aligned blocks and fit in 8192 entries" }
+    }
+    Plan { disk: solve(g, 16, opt.alignment)?, track: 32, heads: 64, drive: 128 }
+}
+
+fn fat32(mib: u64, opt: FormatOptions) -> Plan fails { Invalid } {
+    if mib < 34 || mib > 512 { fail Invalid { why: "FAT32 capacity must be 34 to 512 MiB" } }
+    let g = disk_geometry(mib, opt, 131072)?
+    g.reserved = 32
+    g.root_slots = 0
+    g.root_id = 2
+    g.fsinfo = 1
+    g.backup = 6
+    Plan { disk: solve(g, 32, opt.alignment)?, track: 32, heads: 64, drive: 128 }
 }
