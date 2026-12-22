@@ -1,0 +1,29 @@
+namespace atoll
+
+fn usage() -> str {
+    "Atoll | FAT image workshop\n  info IMAGE   inspect FAT12/16 geometry\n\nUse a regular unpartitioned image file up to 512 MiB."
+}
+
+fn dispatch() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
+    let action = std.sys.Env.arg(0) ?? ""
+    if action == "--help" || action == "-h" {
+        std.sys.Stdio.println(usage())
+        return 0u8
+    }
+    let path = std.sys.Env.arg(1) ?? ""
+    if action != "info" || path == "" || std.sys.Env.arg(2) is std.Option.Some { .. } {
+        std.sys.Stdio.eprintln(usage())
+        return 2u8
+    }
+    std.sys.Stdio.println(info(path)?)
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
+        try { dispatch()? } catch {
+            Invalid { why } => { std.sys.Stdio.eprintln("atoll: $why"); 2u8 },
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("atoll: $path: $kind"); 3u8 },
+        }
+    }
+}

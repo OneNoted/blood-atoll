@@ -1,0 +1,23 @@
+namespace atoll
+
+fn regular(path: str, limit: u64) -> u64 needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let meta = std.sys.Fs.stat(path)?
+    if !(meta.kind is .File) { fail Invalid { why: "expected a regular file" } }
+    if meta.len > limit { fail Invalid { why: "file exceeds $limit bytes" } }
+    meta.len
+}
+
+fn read_exact(fd: std.os.Fd, offset: u64, size: u64) -> std.bytes.Bytes needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let buf = std.bytes.Bytes.new()
+    let got = std.sys.Fs.read_at(fd, offset, size, mut buf)?
+    if got != size { fail Invalid { why: "short read at byte $offset" } }
+    buf
+}
+
+fn info(path: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let length = regular(path, 536870912)?
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    let header = read_exact(fd, 0, 512)?
+    describe(boot(header.view_of(), length)?)
+}

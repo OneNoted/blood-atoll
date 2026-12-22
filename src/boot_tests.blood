@@ -1,0 +1,47 @@
+namespace atoll
+
+fn rejection(g: Geometry) -> str {
+    try { let _ = layout(g, g.sectors * g.sector)?; "" } catch { Invalid { why } => why }
+}
+
+test "floppy root occupies fourteen sectors" {
+    let report = try { describe(layout(Geometry {}, 1474560)?) } catch { _ => "" }
+    assert report.contains("FAT12") && report.contains("sector 19")
+    assert report.contains("sector 33   2847 clusters")
+}
+
+test "cluster count determines the variant" {
+    let g = Geometry { sectors: 4155, table: 28 }
+    let bits = try { layout(g, g.sectors * 512)?.bits } catch { _ => 0u64 }
+    assert bits == 12
+    g.sectors += 1
+    let larger = try { layout(g, g.sectors * 512)?.bits } catch { _ => 0u64 }
+    assert larger == 16
+}
+
+test "allocation arithmetic accounts for reserved table entries" {
+    assert rejection(Geometry { sectors: 342, table: 1 }) == ""
+    assert rejection(Geometry { sectors: 357, table: 1 }).contains("address")
+    assert rejection(Geometry { table: 8 }).contains("address")
+    assert rejection(Geometry { sectors: 33 }).contains("metadata")
+}
+
+test "reject inconsistent dimensions" {
+    assert rejection(Geometry { group: 3 }).contains("cluster size")
+    assert rejection(Geometry { group: 128 }).contains("cluster size")
+    assert rejection(Geometry { group: 0 }).contains("cluster size")
+    assert rejection(Geometry { sector: 0 }).contains("sector size")
+    assert rejection(Geometry { copies: 0 }).contains("one or two")
+    assert rejection(Geometry { root_slots: 17 }).contains("whole")
+    assert rejection(Geometry { reserved: 0 }).contains("reserved")
+    assert rejection(Geometry { media: 139 }).contains("descriptor")
+}
+
+test "reject short and unsigned headers" {
+    let b = std.bytes.Bytes.new()
+    let short = try { let _ = boot(b.view_of(), 0)?; false } catch { _ => true }
+    assert short
+    b.push_str(std.text.repeat("A", 512))
+    let unsigned = try { let _ = boot(b.view_of(), 512)?; false } catch { _ => true }
+    assert unsigned
+}
