@@ -1,0 +1,44 @@
+namespace atoll
+
+fn packed(octets: Vec<u8>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for b in octets { out.push_byte(b) }
+    out
+}
+
+fn sample_disk(bits: u64, count: u64) -> Layout {
+    Layout { geo: Geometry {}, bits, root: 19, data: 33, clusters: count }
+}
+
+fn table_result(bits: u64, count: u64, input: Vec<u8>) -> str {
+    let data = packed(input)
+    let d = sample_disk(bits, count)
+    try { space_report(d, count_space(d, data.view_of())?) } catch { Invalid { why } => why }
+}
+
+test "opposite nibbles of a packed pair remain independent" {
+    let bytes = packed([188, 58, 18])
+    assert fat_entry(bytes.view_of(), 12, 0) == 2748
+    assert fat_entry(bytes.view_of(), 12, 1) == 291
+}
+
+test "distinguish bad, terminal, chained and unused entries" {
+    let text = table_result(12, 4, [240, 255, 255, 3, 128, 255, 247, 15, 0])
+    assert text.contains("Bad       1 clusters")
+    assert text.contains("Allocated 2 clusters   1024 bytes")
+    assert text.contains("Free      1 clusters")
+}
+
+test "reserved codes, invalid successors and truncated fields fail" {
+    assert table_result(12, 1, [240, 255, 255, 4, 0]).contains("illegal successor 4")
+    assert table_result(12, 1, [240, 255, 255, 240, 15]).contains("illegal")
+    assert table_result(12, 1, [240, 255, 255, 1]).contains("truncated")
+    assert table_result(12, 1, [248, 255, 255, 0, 0]).contains("media")
+    assert table_result(12, 1, [240, 255, 254, 0, 0]).contains("second")
+}
+
+test "FAT16 preserves the shutdown and I/O status bits" {
+    let text = table_result(16, 1, [240, 255, 255, 63, 248, 255])
+    assert text.contains("shutdown") && text.contains("I/O")
+    assert !table_result(16, 1, [240, 255, 255, 255, 0, 0]).contains("Warning")
+}
