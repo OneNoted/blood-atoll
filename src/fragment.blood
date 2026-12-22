@@ -1,0 +1,68 @@
+namespace atoll
+
+struct Fragmentation {
+    free: u64 = 0,
+    holes: u64 = 0,
+    largest: u64 = 0,
+    start: u64 = 0,
+    slack: u64 = 0,
+    broken_files: u64 = 0,
+    broken_dirs: u64 = 0,
+    jumps: u64 = 0,
+    worst: str = "",
+    most: u64 = 0
+}
+
+fn note_hole(mut stats: Fragmentation, d: Layout, span: Span) {
+    let first = 2 + (span.start - d.data) / d.geo.group
+    let reserved = reserved_start(d.bits)
+    if first >= reserved { return }
+    let count = span.count / d.geo.group
+    if first + count > reserved { count = reserved - first }
+    let capacity = count * unit(d)
+    stats.holes += 1
+    stats.free += capacity
+    if capacity > stats.largest {
+        stats.largest = capacity
+        stats.start = span.start
+    }
+}
+
+fn fragmentation(d: Layout, spans: Vec<Span>, book: Catalog) -> Fragmentation {
+    let stats = Fragmentation {}
+    for span in spans {
+        if span.kind == "free" { note_hole(mut stats, d, span) }
+        if span.kind == "file" { stats.slack += span.count * d.geo.sector - span.bytes }
+    }
+    for item in book.items {
+        let runs = item.chain.runs
+        if runs < 2 { continue }
+        if item.entry.directory { stats.broken_dirs += 1 }
+        else { stats.broken_files += 1 }
+        stats.jumps += runs - 1
+        if stats.most < runs {
+            stats.most = runs
+            stats.worst = item.path
+        }
+    }
+    stats
+}
+
+fn fragment_report(d: Layout, fat: [u8], book: Catalog) -> str fails { Invalid } {
+    let spans = sector_map(d, fat, book)?
+    let stats = fragmentation(d, spans, book)
+    let out = "Allocatable     ${stats.free} bytes across ${stats.holes} free runs"
+    out.push("\nLargest run     ${stats.largest} bytes")
+    if stats.largest != 0 { out.push(" starting at sector ${stats.start}") }
+    out.push("\nFile slack      ${stats.slack} bytes")
+    out.push("\nFragmented      ${stats.broken_files} files, ${stats.broken_dirs} directories")
+    out.push("\nChain breaks    ${stats.jumps}")
+    if stats.most > 0 { out.push("\nMost runs       ${stats.most} in ${stats.worst}") }
+    out
+}
+
+fn fit_report(d: Layout, fat: [u8], size: u64) -> str fails { Invalid } {
+    let count = (size + unit(d) - 1) / unit(d)
+    let path = free_chain(d, fat, count)?
+    extent_report(d, extents(d, path, size))
+}
