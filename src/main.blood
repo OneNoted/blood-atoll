@@ -3,6 +3,7 @@ namespace atoll
 fn usage() -> str {
     let text = "Atoll | FAT image workshop\n"
     text.push("  preview MANIFEST  plan a deployment without writing\n")
+    text.push("  firmware MANIFEST OUT  export a C99 file index\n")
     text.push("  build MANIFEST OUT  write a deployment image\n")
     text.push("  verify MANIFEST IMAGE  compare every planned byte\n")
     text.push("  plan PROFILE [OPTIONS]  preview volume layout\n")
@@ -42,7 +43,7 @@ fn dispatch() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Inv
         args.push(arg)
     }
     if action == "plan" { std.sys.Stdio.println(preview(profile(args, 2)?)) }
-    else if action == "preview" || action == "build" || action == "verify" {
+    else if action == "preview" || action == "build" || action == "verify" || action == "firmware" {
         std.sys.Stdio.println(deployment_command(args)?)
     }
     else if action == "format" { std.sys.Stdio.println(format_image(creation(args)?)?) }

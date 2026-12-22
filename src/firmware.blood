@@ -1,0 +1,91 @@
+namespace atoll
+
+fn c_path(path: str) -> str {
+    let literal = "\""
+    for i: u64 in 0..path.len {
+        let c = path[i].to_u64()
+        if c >= 32 && c <= 126 && c != 34 && c != 63 && c != 92 {
+            literal.push_byte(path[i])
+        } else {
+            literal.push("\\")
+            literal.push_byte((48 + c / 64).to_u8())
+            literal.push_byte((48 + c / 8 % 8).to_u8())
+            literal.push_byte((48 + c % 8).to_u8())
+        }
+    }
+    literal.push("\"")
+    literal
+}
+
+fn firmware_api() -> str {
+    let code = "\nstatic inline uint32_t atoll_find(const char *path)\n{\n"
+    code.push("    if (!path) return ATOLL_FILE_COUNT;\n")
+    code.push("    for (uint32_t i = 0; i < ATOLL_FILE_COUNT; ++i) {\n")
+    code.push("        const char *a = atoll_files[i].path, *b = path;\n")
+    code.push("        while (*a && *a == *b) { ++a; ++b; }\n")
+    code.push("        if (*a == *b) return i;\n")
+    code.push("    }\n    return ATOLL_FILE_COUNT;\n}\n")
+    code.push("\nstatic inline uint32_t atoll_map(uint32_t file, uint32_t offset, uint32_t *position)\n{\n")
+    code.push("    if (!position || file >= ATOLL_FILE_COUNT) return 0;\n")
+    code.push("    const atoll_entry *item = &atoll_files[file];\n")
+    code.push("    if (offset >= item->size) return 0;\n")
+    code.push("    uint32_t left = item->first, right = left + item->count;\n")
+    code.push("    while (left < right) {\n")
+    code.push("        uint32_t mid = left + (right - left) / 2;\n")
+    code.push("        const atoll_run *run = &atoll_runs[mid];\n")
+    code.push("        if (offset < run->logical) right = mid;\n")
+    code.push("        else if (offset - run->logical >= run->length) left = mid + 1;\n")
+    code.push("        else {\n")
+    code.push("            uint32_t within = offset - run->logical;\n")
+    code.push("            *position = run->physical + within;\n")
+    code.push("            return run->length - within;\n")
+    code.push("        }\n    }\n    return 0;\n}\n")
+    code
+}
+
+fn firmware_header(volume: Creation, deployment: Deployment) -> str fails { Invalid } {
+    let d = volume.plan.disk
+    let entries = ""
+    let runs = ""
+    let count: u64 = 0
+    let cursor: u64 = 0
+    for node in deployment.plan.nodes {
+        let item = node.entry
+        if item.directory { continue }
+        let pieces = extents(d, node.chain, item.size)
+        if pieces.len() > 4096 - cursor { fail Invalid { why: "firmware table exceeds 4096 runs" } }
+        let offset: u64 = 0
+        for run in pieces {
+            if run.logical != offset { fail Invalid { why: "nonconsecutive firmware extents" } }
+            runs.push("    { ${run.logical}u, ${run.physical}u, ${run.bytes}u },\n")
+            offset += run.bytes
+        }
+        if offset != item.size { fail Invalid { why: "incomplete extent list for firmware file" } }
+        entries.push("    { ${c_path(item.path)}, ${item.size}u, ${cursor}u, ${pieces.len()}u },\n")
+        cursor += pieces.len()
+        count += 1
+    }
+    if count == 0 { fail Invalid { why: "firmware requires at least one file" } }
+    if cursor == 0 { runs.push("    { 0u, 0u, 0u },\n") }
+    let text = "#ifndef ATOLL_IMAGE_H\n#define ATOLL_IMAGE_H\n\n#include <stdint.h>\n\n"
+    text.push("#define ATOLL_FILE_COUNT ${count}u\n")
+    text.push("#define ATOLL_RUN_COUNT ${cursor}u\n")
+    text.push("#define ATOLL_SECTOR_BYTES ${d.geo.sector}u\n")
+    text.push("#define ATOLL_IMAGE_BYTES ${d.geo.sector * d.geo.sectors}u\n")
+    text.push("#define ATOLL_SERIAL ${volume.serial}u\n\n")
+    text.push("typedef struct { uint32_t logical, physical, length; } atoll_run;\n")
+    text.push("typedef struct { const char *path; uint32_t size, first, count; } atoll_entry;\n\n")
+    text.push("static const atoll_run atoll_runs[] = {\n$runs};\n\n")
+    text.push("static const atoll_entry atoll_files[] = {\n$entries};\n")
+    text.push(firmware_api())
+    text.push("\n#endif\n")
+    text
+}
+
+fn save_text(output: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.text.to_bytes(text)
+    let fd = std.sys.Fs.open(output, .CreateNew)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    std.sys.Fs.write_all(fd, bytes.view_of())?
+    std.sys.Fs.sync(fd)?
+}

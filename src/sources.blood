@@ -71,6 +71,11 @@ fn deployment_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invali
     let spec = load_manifest(args[1])?
     let deployment = place_manifest(spec)?
     if preview_only { return deployment_report(spec, deployment)? }
+    if args[0] == "firmware" {
+        let header = firmware_header(spec.volume, deployment)?
+        save_text(args[2], header)?
+        return "Wrote C99 file index (${header.len} bytes)"
+    }
     let image = assemble(spec.volume, deployment)?
     deliver(args[2], image, spec.volume.plan.disk.geo.sector, args[0] == "verify")?
 }
