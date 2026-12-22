@@ -37,7 +37,7 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     defer { let _ = try std.sys.Fs.close(move fd) }
     let header = read_exact(fd, 0, 512)?
     let disk = boot(header.view_of(), length)?
-    if action == "info" { return describe(disk) }
+    if action == "info" { return "${describe(disk)}\n${identity(header.view_of())}" }
     if action == "regions" { return region_table(disk) }
     let bytes = tables(fd, disk)?
     let space = count_space(disk, bytes.view_of())?
@@ -45,7 +45,7 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     let book = catalog(fd, disk, bytes.view_of())?
     if action == "tree" { return tree(book) }
     if space.dirty || space.error { fail Invalid { why: "unclean volume status, inspect with space" } }
-    if action == "check" { return summary(book) }
+    if action == "check" { return "${summary(book)}${label_notice(header.view_of(), book.label)}" }
     let item = locate(book, job.path)?
     let size = item.entry.size
     if item.entry.directory {

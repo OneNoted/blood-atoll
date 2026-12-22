@@ -72,5 +72,5 @@ fn format_image(job: Creation) -> str needs { std.sys.Fs } fails { std.sys.IoErr
         write_zeros(fd, rest, pad.view_of())?
     }
     std.sys.Fs.sync(fd)?
-    describe(disk)
+    "${describe(disk)}\n${identity(boot.view_of())}"
 }

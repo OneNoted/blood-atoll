@@ -1,0 +1,41 @@
+namespace atoll
+
+fn hex_byte(b: u8) -> str {
+    let digits = "0123456789ABCDEF"
+    let text = ""
+    text.push_byte(digits[b.to_u64() / 16])
+    text.push_byte(digits[b.to_u64() % 16])
+    text
+}
+
+fn safe_field(data: [u8]) -> str {
+    let out = ""
+    let end = data.len
+    while end > 0 && data[end - 1] == 32 { end -= 1 }
+    for i: u64 in 0..end {
+        let c = data[i]
+        if c < 32 || c > 126 || c == 92 { out.push("\\x${hex_byte(c)}") }
+        else { out.push_byte(c) }
+    }
+    out
+}
+
+fn identity(header: [u8]) -> str {
+    let text = "OEM      ${safe_field(header[3..11])}"
+    text.push("\nBIOS     ${word(header, 26)} heads, ${word(header, 24)} sectors/track")
+    if header[38] == 40 || header[38] == 41 {
+        let hi = "${hex_byte(header[42])}${hex_byte(header[41])}"
+        let lo = "${hex_byte(header[40])}${hex_byte(header[39])}"
+        text.push("\nSerial   $hi-$lo")
+    }
+    if header[38] == 41 { text.push("\nLabel    ${safe_field(header[43..54])}") }
+    text
+}
+
+fn label_notice(header: [u8], root: str) -> str {
+    if header[38] != 41 { return "" }
+    let label = safe_field(header[43..54])
+    if label == "NO NAME" { label = "" }
+    if label == root { return "" }
+    "\nWarning: boot label disagrees with root directory"
+}
