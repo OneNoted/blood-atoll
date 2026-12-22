@@ -13,6 +13,17 @@ mise run test
 mise run run -- --help
 ```
 
+## Make a blank image
+
+```sh
+mise run run -- format floppy:1440 blank.img --label=WORK
+mise run run -- plan fat16:32 --cluster=2048 --align=16 --slots=1024
+mise run run -- format fat16:32 board.img --cluster=2048 --align=16 --slots=1024 --label=BOARD --id=00000042
+mise run run -- regions board.img
+```
+
+Choose `floppy:KIB` with 360, 720, 1200, 1440 or 2880 KiB, or `fat16:MIB` with 4 through 512 MiB. The [format guide](docs/releases/v0.2.0.md) covers alignment, clusters and table sizing. All profiles create nonbootable files with deterministic contents.
+
 ## Examine an image
 
 Work in a trusted directory with stable regular files. Use a copy of the complete volume starting at its boot sector. Leave the image unmounted and unchanged while a command runs. To try the tools without an existing disk, create a floppy with dosfstools and put a file on it with mtools.
@@ -47,6 +58,6 @@ The checker verifies allocation and directory links. It skips VFAT long names an
 
 ## Interoperability
 
-With `mkfs.fat`, `fsck.fat`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets.
+With `mkfs.fat`, `fsck.fat`, `mdir`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets. Run `mise run formats` for the reverse direction, including eight fresh images populated by mtools.
 
 [Release notes](docs/releases/)
