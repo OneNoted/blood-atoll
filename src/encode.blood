@@ -1,0 +1,79 @@
+namespace atoll
+
+fn zeros(size: u64) -> std.bytes.Bytes {
+    std.text.to_bytes(std.text.repeat("\0", size))
+}
+
+fn put_word(mut buf: std.bytes.Bytes, offset: u64, value: u64) {
+    buf.set(offset, (value % 256).to_u8())
+    buf.set(offset + 1, (value / 256).to_u8())
+}
+
+fn put_dword(mut buf: std.bytes.Bytes, offset: u64, value: u64) {
+    put_word(mut buf, offset, value % 65536)
+    put_word(mut buf, offset + 2, value / 65536)
+}
+
+fn stamp(mut buf: std.bytes.Bytes, offset: u64, text: str) {
+    for i: u64 in 0..text.len { buf.set(offset + i, text[i]) }
+}
+
+fn label_field(label: str) -> str fails { Invalid } {
+    if label == "" { return "NO NAME    " }
+    if label.len > 11 || label.starts_with(" ") || label.ends_with(" ") || label.contains(".") {
+        fail Invalid { why: "expected a label up to 11 bytes without dots or outer spaces" }
+    }
+    let bytes = std.text.to_bytes(label)
+    let name = short_field(bytes.view_of(), false, true)?.to_ascii_uppercase()
+    if name == "NO NAME" { fail Invalid { why: "NO NAME is reserved for an unlabeled volume" } }
+    name.push(std.text.repeat(" ", 11 - name.len))
+    name
+}
+
+fn boot_record(plan: Plan, label: str, serial: u64) -> std.bytes.Bytes {
+    let g = plan.disk.geo
+    let bytes = zeros(g.sector)
+    bytes.set(0, 235u8)
+    bytes.set(1, 254u8)
+    bytes.set(2, 144u8)
+    stamp(mut bytes, 3, "ATOLL   ")
+    put_word(mut bytes, 11, g.sector)
+    bytes.set(13, g.group.to_u8())
+    put_word(mut bytes, 14, g.reserved)
+    bytes.set(16, g.copies.to_u8())
+    put_word(mut bytes, 17, g.root_slots)
+    if g.sectors < 65536 { put_word(mut bytes, 19, g.sectors) }
+    else { put_dword(mut bytes, 32, g.sectors) }
+    bytes.set(21, g.media.to_u8())
+    put_word(mut bytes, 22, g.table)
+    put_word(mut bytes, 24, plan.track)
+    put_word(mut bytes, 26, plan.heads)
+    bytes.set(36, plan.drive)
+    bytes.set(38, 41u8)
+    put_dword(mut bytes, 39, serial)
+    stamp(mut bytes, 43, label)
+    stamp(mut bytes, 54, "FAT${plan.disk.bits}   ")
+    put_word(mut bytes, 510, 43605)
+    bytes
+}
+
+fn initial_table(disk: Layout) -> std.bytes.Bytes {
+    let bytes = zeros(disk.geo.sector)
+    bytes.set(0, disk.geo.media.to_u8())
+    bytes.set(1, 255u8)
+    bytes.set(2, 255u8)
+    if disk.bits == 16 { bytes.set(3, 255u8) }
+    bytes
+}
+
+fn initial_root(disk: Layout, label: str) -> std.bytes.Bytes {
+    let bytes = zeros(disk.geo.sector)
+    if label != "NO NAME    " {
+        stamp(mut bytes, 0, label)
+        bytes.set(11, 8u8)
+        put_word(mut bytes, 16, 33)
+        put_word(mut bytes, 18, 33)
+        put_word(mut bytes, 24, 33)
+    }
+    bytes
+}
