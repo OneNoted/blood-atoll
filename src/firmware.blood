@@ -78,6 +78,7 @@ fn firmware_header(volume: Creation, deployment: Deployment) -> str fails { Inva
     text.push("static const atoll_run atoll_runs[] = {\n$runs};\n\n")
     text.push("static const atoll_entry atoll_files[] = {\n$entries};\n")
     text.push(firmware_api())
+    text.push(sector_reader())
     text.push("\n#endif\n")
     text
 }

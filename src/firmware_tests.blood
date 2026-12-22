@@ -35,3 +35,14 @@ test "no firmware table for directories alone" {
     } catch { _ => true }
     assert rejected
 }
+
+test "the freestanding reader binds to the generated volume geometry" {
+    let ok = try {
+        let spec = parse_manifest("volume\tfloppy:720\nfile\tSTART\t/START")?
+        spec.entries[0].size = 1
+        let header = firmware_header(spec.volume, place_manifest(spec)?)?
+        header.contains("ATOLL_IMAGE_BYTES 737280u") &&
+            header.contains("ATOLL_SECTOR_BYTES 512u") && header.contains("atoll_read(atoll_reader *")
+    } catch { _ => false }
+    assert ok
+}
