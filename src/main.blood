@@ -9,6 +9,7 @@ fn usage() -> str {
     text.push("  remove IMAGE /PATH OUT      remove a file or empty folder\n")
     text.push("  move IMAGE /OLD /NEW OUT    move or rename an entry\n")
     text.push("  mkdir IMAGE /PATH OUT       add a directory to a copy\n")
+    text.push("  volume IMAGE OUT [--label=NAME | --clear] [--id=HEX8]\n")
     text.push("  set IMAGE /PATH OUT [--attr=+RHS-A] [--at=YYYY-MM-DDTHH:MM:SS.cc]\n")
     text.push("  stat IMAGE /PATH       inspect timestamps and storage\n")
     text.push("  inventory IMAGE        list attributes and dates as TSV\n")

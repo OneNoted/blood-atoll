@@ -15,6 +15,7 @@ struct Entry {
 struct Directory {
     entries: Vec<Entry> = [],
     label: str = "",
+    label_slot: u64 = 0,
     long_slots: u64 = 0,
     next: u64 = 0
 }
@@ -90,6 +91,7 @@ fn directory(raw: [u8], first: u64, parent: u64) -> Directory fails { Invalid } 
             if first != 0 || dir.label != "" || (flags & 16) != 0 || id != 0 || size != 0 {
                 fail Invalid { why: "invalid or repeated volume label" }
             }
+            dir.label_slot = slot
             dir.label = short_field(record[0..11], false, true, true)?
             if dir.label == "" { fail Invalid { why: "blank volume label" } }
             continue
