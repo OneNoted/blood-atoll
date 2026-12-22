@@ -1,0 +1,52 @@
+namespace atoll
+
+struct Chain {
+    ids: Vec<u64> = [],
+    runs: u64 = 0
+}
+
+struct Ownership {
+    owners: Map<u64, u64> = Map.new(),
+    serial: u64 = 0
+}
+
+fn unit(d: Layout) -> u64 {
+    d.geo.sector * d.geo.group
+}
+
+fn cluster_sector(d: Layout, id: u64) -> u64 requires id >= 2 {
+    d.data + (id - 2) * d.geo.group
+}
+
+fn trace(d: Layout, bytes: [u8], mut seen: Ownership, first: u64) -> Chain fails { Invalid } {
+    let path = Chain {}
+    let id = first
+    let reserved = reserved_start(d.bits)
+    seen.serial += 1
+    while true {
+        if !in_range(d, id) { fail Invalid { why: "cluster $id outside data area" } }
+        let prior = seen.owners.get(id) ?? 0u64
+        if prior == seen.serial { fail Invalid { why: "cycle at cluster $id" } }
+        if prior != 0 { fail Invalid { why: "cross-link at cluster $id" } }
+        seen.owners.insert(id, seen.serial)
+        let count = path.ids.len()
+        if count == 0 || path.ids[count - 1] + 1 != id { path.runs += 1 }
+        path.ids.push(id)
+        let next = fat_entry(bytes, d.bits, id)
+        if next >= reserved + 8 { break }
+        if next == reserved + 7 { fail Invalid { why: "chain reaches bad cluster $id" } }
+        if next == 0 { fail Invalid { why: "chain reaches free cluster $id" } }
+        id = next
+    }
+    path
+}
+
+fn file_chain(d: Layout, bytes: [u8], mut seen: Ownership, first: u64, length: u64) -> Chain fails { Invalid } {
+    if length == 0 && first == 0 { return Chain {} }
+    let path = trace(d, bytes, mut seen, first)?
+    let needed = (length + unit(d) - 1) / unit(d)
+    if path.ids.len() != needed {
+        fail Invalid { why: "file at cluster $first needs $needed clusters, found ${path.ids.len()}" }
+    }
+    path
+}

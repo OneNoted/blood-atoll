@@ -1,0 +1,48 @@
+namespace atoll
+
+fn follow(data: Vec<u8>, first: u64, length: u64) -> str {
+    let bytes = packed(data)
+    let d = sample_disk(16, data.len() / 2 - 2)
+    let state = Ownership {}
+    try {
+        let path = file_chain(d, bytes.view_of(), mut state, first, length)?
+        "${path.ids.len()} in ${path.runs} runs"
+    } catch { Invalid { why } => why }
+}
+
+test "partial final clusters occupy a full allocation unit" {
+    let table = [0u8, 0, 0, 0, 3, 0, 255, 255]
+    assert follow(table, 2, 513) == "2 in 1 runs"
+    assert follow(table, 2, 1024) == "2 in 1 runs"
+    assert follow(table, 2, 512).contains("needs 1")
+    assert follow(table, 2, 1025).contains("needs 3")
+    assert follow(table, 0, 0) == "0 in 0 runs"
+    assert follow(table, 2, 0).contains("needs 0")
+    assert follow(table, 0, 1).contains("outside")
+}
+
+test "backward links form new runs" {
+    assert follow([0, 0, 0, 0, 255, 255, 4, 0, 2, 0], 3, 1200) == "3 in 2 runs"
+    let d = sample_disk(12, 2847)
+    assert cluster_sector(d, 2) == 33
+    assert cluster_sector(d, 2848) == 2879
+}
+
+test "reject damaged tails even for a one-byte file" {
+    assert follow([0, 0, 0, 0, 3, 0, 2, 0], 2, 1).contains("cycle at cluster 2")
+    assert follow([0, 0, 0, 0, 3, 0, 247, 255], 2, 1).contains("bad cluster 3")
+    assert follow([0, 0, 0, 0, 0, 0], 2, 1).contains("free cluster 2")
+    assert follow([0, 0, 0, 0, 3, 0], 2, 1).contains("outside")
+}
+
+test "file and directory cannot share a tail" {
+    let raw = packed([0, 0, 0, 0, 4, 0, 4, 0, 255, 255])
+    let d = sample_disk(16, 3)
+    let seen = Ownership {}
+    let issue = try {
+        let _ = file_chain(d, raw.view_of(), mut seen, 2, 753)?
+        let _ = trace(d, raw.view_of(), mut seen, 3)?
+        ""
+    } catch { Invalid { why } => why }
+    assert issue == "cross-link at cluster 4"
+}
