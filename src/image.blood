@@ -56,6 +56,9 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
         let start = if disk.bits == 32 { 66u64 } else { 38u64 }
         return "${summary(book)}${label_warning(header.view_of(), book.label, start)}$advice"
     }
+    if action == "compare" {
+        return compare_volumes(fd, disk, image_serial(header.view_of(), disk), book, job)?
+    }
     if action == "fit" { return fit_report(disk, bytes.view_of(), job.count)? }
     if action == "estimate" || action == "repack" {
         let plan = profile(job.profile_args, 2)?

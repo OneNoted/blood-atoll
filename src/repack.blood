@@ -1,9 +1,7 @@
 namespace atoll
 
 fn packed_boot(header: [u8], source: Layout, target: Plan, label: [u8]) -> std.bytes.Bytes fails { Invalid } {
-    let at = if source.bits == 32 { 66u64 } else { 38u64 }
-    let serial: u64 = 0
-    if header[at] == 41 || header[at] == 40 { serial = dword(header, at + 1) }
+    let serial = image_serial(header, source)
     let boot = boot_record(target, "NO NAME    ", serial)
     if label.len == 0 { return boot }
     if label.len != 11 { fail Invalid { why: "expected one volume label" } }

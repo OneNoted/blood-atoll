@@ -1,0 +1,43 @@
+namespace atoll
+
+test "logical comparison ignores entry order and cluster movement" {
+    let a = packing_example()
+    let b = Catalog { label: a.label, items: [a.items[1], a.items[0]] }
+    b.items[0].entry.first = 14152
+    b.items[0].entry.slot = 3
+    let ok = try {
+        let order = match_entries(a, b, false)?
+        order[0] == 1 && order[1] == 0
+    } catch { _ => false }
+    assert ok
+}
+
+test "metadata mode catches hundredths and aliases, both modes require exact paths" {
+    let book = packing_example()
+    let a = book.items[1].entry
+    let b = a
+    b.times.created.fine = 1
+    assert entry_difference(a, b, false).contains("creation")
+    b.short = "READ~1"
+    assert entry_difference(a, b, false).contains("alias")
+    assert entry_difference(a, b, true) == ""
+    let other = book
+    other.items[1].path = "/D/README"
+    let rejected = try { let _ = match_entries(book, other, true)?; false } catch { _ => true }
+    assert rejected
+}
+
+test "byte comparisons stop at either extent boundary or 64 KiB" {
+    let a = Extent { logical: 0, physical: 16384, clusters: 256, bytes: 131072 }
+    let b = Extent { logical: 512, physical: 8192, clusters: 256, bytes: 131072 }
+    let ok = try {
+        let first = read_window(a, b, 512)?
+        let tail = read_window(a, b, 130000)?
+        let reverse = read_window(b, a, 130000)?
+        first.left == 16896 && first.right == 8192 && first.bytes == 65536 &&
+            tail.bytes == 1072 && reverse.bytes == 1072 && tail.left == reverse.right
+    } catch { _ => false }
+    assert ok
+    let invalid = try { let _ = read_window(a, b, 131072)?; false } catch { _ => true }
+    assert invalid
+}

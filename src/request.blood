@@ -13,7 +13,8 @@ struct Request {
     flags: Flags = Flags {},
     time: FatTime = FatTime {},
     identity: IdentityChange = IdentityChange {},
-    profile_args: Vec<str> = []
+    profile_args: Vec<str> = [],
+    files_only: bool = false
 }
 
 fn request(args: Vec<str>) -> Request fails { Invalid } {
@@ -23,6 +24,12 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
     }
     let action = args[0]
     let job = Request { action, image: args[1] }
+    if action == "compare" {
+        if args.len() != 3 && (args.len() != 4 || args[3] != "--files") { fail Invalid { why: usage() } }
+        job.source = args[2]
+        job.files_only = args.len() == 4
+        return job
+    }
     if action == "estimate" || action == "repack" {
         let start = if action == "estimate" { 3u64 } else { 4u64 }
         if args.len() < start { fail Invalid { why: usage() } }
