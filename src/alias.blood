@@ -41,20 +41,24 @@ fn alias_candidate(name: str, used: Map<str, bool>) -> ShortName fails { Invalid
     fail Invalid { why: "no unique alias available" }
 }
 
-fn choose_name(book: Catalog, parent: u64, name: str) -> ShortName fails { Invalid } {
+fn select_name(used: Map<str, bool>, name: str) -> ShortName fails { Invalid } {
     let short = try { short_name(name)? } catch { _ => ShortName { field: "" } }
     if short.field != "" { return short }
     let units: Vec<u16> = std.utf16.utf8_to_utf16(name)
     valid_units(units)?
     let parts = name.split(".")
     if reserved_name(parts[0].trim().to_uppercase()) { fail Invalid { why: "reserved DOS name" } }
+    alias_candidate(name, used)?
+}
+
+fn choose_name(book: Catalog, parent: u64, name: str) -> ShortName fails { Invalid } {
     let used: Map<str, bool> = Map.new()
     for item in book.items {
         if item.parent != parent { continue }
         used.insert(item.entry.name.to_uppercase(), true)
         used.insert(item.entry.short.to_uppercase(), true)
     }
-    alias_candidate(name, used)?
+    select_name(used, name)?
 }
 
 fn named_sequence(name: ShortName, record: std.bytes.Bytes) -> std.bytes.Bytes fails { Invalid } {

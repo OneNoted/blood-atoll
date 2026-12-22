@@ -1,0 +1,68 @@
+namespace atoll
+
+struct BuildNode {
+    entry: Supply,
+    name: ShortName,
+    parent: u64,
+    chain: Chain = Chain {}
+}
+
+struct Blueprint {
+    nodes: Vec<BuildNode> = [],
+    slots: Vec<u64> = []
+}
+
+struct Siblings {
+    names: Map<str, bool> = Map.new()
+}
+
+fn reserve_name(mut group: Siblings, leaf: str) -> ShortName fails { Invalid } {
+    let key = leaf.to_uppercase()
+    if group.names.contains_key(key) { fail Invalid { why: "destination name already in use" } }
+    let chosen = select_name(group.names, leaf)?
+    let record = new_record(chosen, 0u8, 0, 0)
+    let alternate = alias(record.view_of())?.to_uppercase()
+    if group.names.contains_key(alternate) { fail Invalid { why: "short alias already in use" } }
+    group.names.insert(key, true)
+    group.names.insert(alternate, true)
+    chosen
+}
+
+fn build_node(entry: Supply, folders: Map<str, u64>, mut names: Vec<Siblings>) -> BuildNode fails { Invalid } {
+    let path = entry.path
+    if path.split("/").len() > 33 { fail Invalid { why: "destination exceeds 32 components" } }
+    let i = path.len
+    while path[i - 1] != 47 { i -= 1 }
+    let folder = path[0..i - 1]
+    let leaf = path[i..path.len]
+    let parent = folders.get(folder) ?? fail Invalid { why: "declare parent $folder first, using its exact spelling" }
+    let name = reserve_name(mut names[parent], leaf)?
+    BuildNode { entry, name, parent }
+}
+
+fn slots_for_name(name: ShortName) -> u64 {
+    if name.display == "" { return 1 }
+    let units: Vec<u16> = std.utf16.utf8_to_utf16(name.display)
+    1 + (units.len() + 12) / 13
+}
+
+fn blueprint(spec: Manifest) -> Blueprint fails { Invalid } {
+    let plan = Blueprint {}
+    let folders: Map<str, u64> = Map.new()
+    folders.insert("", 0u64)
+    let names = [Siblings {}]
+    plan.slots.push(if spec.volume.label == "NO NAME    " { 0u64 } else { 1u64 })
+    for entry in spec.entries {
+        let node = try { build_node(entry, folders, mut names)? }
+            catch { Invalid { why } => fail Invalid { why: "line ${entry.line}: $why" } }
+        plan.slots[node.parent] += slots_for_name(node.name)
+        if plan.slots[0] > spec.volume.plan.disk.geo.root_slots {
+            fail Invalid { why: "line ${entry.line}: fixed root directory is full" }
+        }
+        plan.nodes.push(node)
+        names.push(Siblings {})
+        plan.slots.push(if entry.directory { 2u64 } else { 0u64 })
+        if entry.directory { folders.insert(entry.path, plan.nodes.len()) }
+    }
+    plan
+}

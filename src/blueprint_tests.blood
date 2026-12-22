@@ -1,0 +1,30 @@
+namespace atoll
+
+fn blueprint_error(rows: str) -> str {
+    let source = "volume\tfloppy:720\n$rows"
+    try { let _ = blueprint(parse_manifest(source)?)?; "" } catch { Invalid { why } => why }
+}
+
+test "budget label, dots and long names per directory" {
+    let source = "volume\tfloppy:720\t--label=BOOT\ndir\t/lib\nfile\td\t/lib/Device List.txt\nfile\td\t/lib/Device Table.txt\nfile\td\t/Device List.txt"
+    let plan = try { blueprint(parse_manifest(source)?)? } catch { _ => Blueprint {} }
+    assert plan.nodes.len() == 4 && plan.slots.len() == 5
+    assert plan.slots[0] == 5 && plan.slots[1] == 8
+    assert plan.nodes[1].parent == 1 && plan.nodes[2].name.field == "DEVICE~2TXT"
+    assert plan.nodes[3].parent == 0 && plan.nodes[3].name.field == "DEVICE~1TXT"
+}
+
+test "manifest parents must be explicit and names unambiguous" {
+    assert blueprint_error("file\tF\t/MISSING/f").contains("parent")
+    assert blueprint_error("dir\t/log\nfile\ta\t/LOG/f").contains("spelling")
+    assert blueprint_error("dir\t/log\nfile\ta\t/LOG").contains("line 3")
+    assert blueprint_error("dir\t/My Documents\nfile\tx\t/MYDOCU~1").contains("in use")
+    assert blueprint_error("file\ta\t/CON.bad").contains("reserved")
+    assert blueprint_error("dir\t/${std.text.repeat("A/", 32)}B").contains("32")
+}
+
+test "a long name can exhaust a fixed root before the file count limit" {
+    let text = ""
+    for i: u64 in 0..6 { text.push("file\tdata\t/${std.text.repeat("x", 250)}$i\n") }
+    assert blueprint_error(text).contains("root directory is full")
+}
