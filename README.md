@@ -71,6 +71,19 @@ cmp README.md recovered.txt
 
 All image reads use bounded offsets. Atoll rejects symlinks at the input filename and refuses to replace output files. A failed write can leave an incomplete new file. Exit status 2 means invalid arguments, inconsistent media or an unsupported feature. Status 3 means an I/O failure.
 
+## Trace physical reads
+
+```sh
+mise run run -- fragment ready.img
+mise run run -- fit ready.img 8192
+mise run run -- map ready.img 19 32
+mise run run -- sector ready.img 33
+mise run run -- hex ready.img 0 0 64
+mise run run -- slice ready.img 1 9 allocation.bin
+```
+
+Sector numbers start at zero. `map` takes an optional start and count in sectors. `hex` takes an optional byte offset and length inside one sector. The [sector guide](docs/releases/v0.6.0.md) explains ownership, fragmentation and raw extracts.
+
 ## Limits
 
 | Resource | Accepted range |
@@ -86,6 +99,8 @@ All image reads use bounded offsets. Atoll rejects symlinks at the input filenam
 The checker verifies allocation, directory links and VFAT name sequences. It skips deleted records. Boot code and file content are never executed. No raw device, mount or partition operations.
 
 ## Interoperability
+
+Run `mise run maps` for a Python cross-check of every sector, including bad clusters and slack.
 
 With `mkfs.fat`, `fsck.fat`, `mdir`, `mattrib`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets. Run `mise run formats` for the reverse direction, including eight fresh images populated by mtools. Run `mise run edits` for full-volume replacement and fragmented subdirectory checks. Run `mise run names` with a UTF-8 locale for multilingual directory moves and VFAT encoding checks. Run `mise run metadata` for directory attributes, labels and timestamps.
 
