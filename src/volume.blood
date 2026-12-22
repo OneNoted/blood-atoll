@@ -28,45 +28,49 @@ fn volume_options(args: Vec<str>, job: Request) -> Request fails { Invalid } {
     parsed
 }
 
-fn relabel(mut root: std.bytes.Bytes, field: str) fails { Invalid } {
-    let dir = directory(root.view_of(), 0, 0)?
+fn relabel(d: Layout, mut root: Folder, mut table: std.bytes.Bytes, field: str) fails { Invalid } {
+    let dir = read_directory(root.raw.view_of(), 0, 0, d.bits == 32)?
     if dir.label != "" {
         let at = dir.label_slot * 32
         if field == "NO NAME    " {
             let removed = zeros(32)
             removed.set(0, 229u8)
-            root = splice(root.view_of(), at, removed.view_of())
+            root.raw = splice(root.raw.view_of(), at, removed.view_of())
         } else {
-            stamp(mut root, at, field)
+            stamp(mut root.raw, at, field)
         }
         return
     }
     if field == "NO NAME    " { return }
-    let place = vacancy(root.view_of(), 1)
-    let offset = place.start * 32
-    if offset == root.len() { fail Invalid { why: "fixed root directory is full" } }
     let record = new_record(ShortName { field }, 8u8, 0, 0)
-    root = splice(root.view_of(), offset, record.view_of())
-    if place.tail && offset + 32 < root.len() { root.set(offset + 32, 0u8) }
+    insert_records(mut root, d, mut table, 0, record.view_of())?
 }
 
-fn patch_identity(mut header: std.bytes.Bytes, change: IdentityChange) fails { Invalid } {
-    if header.get(38) != 41 { fail Invalid { why: "extended FAT boot record required" } }
-    if change.label != "" { stamp(mut header, 43, change.label) }
-    if change.set_serial { put_dword(mut header, 39, change.serial) }
+fn patch_identity(mut header: std.bytes.Bytes, wide: bool, change: IdentityChange) fails { Invalid } {
+    let at = if wide { 66u64 } else { 38u64 }
+    if header.get(at) != 41 { fail Invalid { why: "extended FAT boot record required" } }
+    if change.label != "" { stamp(mut header, at + 5, change.label) }
+    if change.set_serial { put_dword(mut header, at + 1, change.serial) }
 }
 
-fn volume_edit(fd: std.os.Fd, d: Layout, header: std.bytes.Bytes, job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn volume_edit(fd: std.os.Fd, d: Layout, header: std.bytes.Bytes, fat: std.bytes.Bytes, book: Catalog, job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let changes = Changes {}
     let boot = header
-    patch_identity(mut boot, job.identity)?
+    patch_identity(mut boot, d.bits == 32, job.identity)?
     replace_bytes(mut changes, 0, boot)
-    if job.identity.label != "" {
-        let start = d.root * d.geo.sector
-        let root = read_exact(fd, start, d.geo.root_slots * 32)?
-        relabel(mut root, job.identity.label)?
-        replace_bytes(mut changes, start, root)
+    if d.bits == 32 && d.geo.backup != 0 {
+        replace_bytes(mut changes, d.geo.backup * d.geo.sector, boot)
     }
-    write_copy(fd, d.geo.sector * d.geo.sectors, fd, 0, changes, job.output)?
-    identity(boot.view_of())
+    let grew = false
+    if job.identity.label != "" {
+        let root = open_folder(fd, d, book, Chain {})?
+        let table = fat
+        relabel(d, mut root, mut table, job.identity.label)?
+        patch_folder(mut changes, d, root)
+        grew = root.chain.ids.len() != book.root_chain.ids.len()
+        if grew { patch_tables(mut changes, d, table) }
+    }
+    if grew { write_edit(fd, d, fd, 0, changes, job.output)? }
+    else { write_copy(fd, d.geo.sector * d.geo.sectors, fd, 0, changes, job.output)? }
+    volume_identity(d, boot.view_of())
 }

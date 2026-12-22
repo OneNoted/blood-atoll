@@ -8,12 +8,15 @@ test "root label shares a directory with active files and reuses a deleted slot"
         raw.push_bytes(dead.view_of())
         let last = slot_record("LAST       ", 32, 0, 0, 0)
         raw.push_bytes(last.view_of())
-        relabel(mut raw, label_field("first")?)?
-        let before = directory(raw.view_of(), 0, 0)?
-        relabel(mut raw, label_field("new label")?)?
-        let after = directory(raw.view_of(), 0, 0)?
-        relabel(mut raw, label_field("")?)?
-        let cleared = directory(raw.view_of(), 0, 0)?
+        let d = sample_disk(16, 5000)
+        let root = Folder { chain: Chain {}, raw }
+        let table = zeros(0)
+        relabel(d, mut root, mut table, label_field("first")?)?
+        let before = directory(root.raw.view_of(), 0, 0)?
+        relabel(d, mut root, mut table, label_field("new label")?)?
+        let after = directory(root.raw.view_of(), 0, 0)?
+        relabel(d, mut root, mut table, label_field("")?)?
+        let cleared = directory(root.raw.view_of(), 0, 0)?
         before.label_slot == 1 && after.label == "NEW LABEL" && after.label_slot == 1 &&
             cleared.label == "" && cleared.entries.len() == 2 && cleared.entries[1].name == "LAST"
     } catch { _ => false }
@@ -22,10 +25,11 @@ test "root label shares a directory with active files and reuses a deleted slot"
 
 test "unsupported boot signatures and full roots prevent relabeling" {
     let boot = zeros(512)
-    let rejected = try { patch_identity(mut boot, IdentityChange { set_serial: true })?; false } catch { _ => true }
-    let root = slot_record("FIRST      ", 0, 0, 0, 0)
-    let full = try { relabel(mut root, "LABEL      ")?; false } catch { _ => true }
-    assert rejected && full && root.get(0) == 70
+    let rejected = try { patch_identity(mut boot, false, IdentityChange { set_serial: true })?; false } catch { _ => true }
+    let root = Folder { chain: Chain {}, raw: slot_record("FIRST      ", 0, 0, 0, 0) }
+    let table = zeros(0)
+    let full = try { relabel(sample_disk(16, 5000), mut root, mut table, "LABEL      ")?; false } catch { _ => true }
+    assert rejected && full && root.raw.get(0) == 70
 }
 
 test "volume options preserve a literal serial of zero" {
