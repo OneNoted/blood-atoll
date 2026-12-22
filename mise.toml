@@ -34,3 +34,6 @@ run = "python3 tools/metadata.py"
 
 [tasks.maps]
 run = "python3 tools/maps.py"
+
+[tasks.deploy]
+run = "python3 tools/deploy.py"

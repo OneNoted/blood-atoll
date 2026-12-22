@@ -30,7 +30,9 @@ def validation(disk):
     assert f"{number('data clusters')} clusters of {number('bytes per cluster')} bytes" in layout
     assert f"sector {re.search('Data area starts .+sector ([0-9]+)', report)[1]} " in layout
     used = int(re.search(r"(\d+)/\d+ clusters", report)[1])
-    assert f"Allocated {used} clusters" in atoll("space", disk)
+    counts = {row[0]: int(row[1]) for row in (line.split() for line in atoll("space", disk).splitlines())}
+    assert used == counts["Allocated"] + counts["Bad"]
+    assert used + counts["Free"] == number("data clusters")
     return number("bytes per cluster")
 
 
