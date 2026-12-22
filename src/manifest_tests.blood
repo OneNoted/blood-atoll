@@ -1,0 +1,36 @@
+namespace atoll
+
+fn manifest_issue(text: str) -> str {
+    try { let _ = parse_manifest(text)?; "" } catch { Invalid { why } => why }
+}
+
+test "manifest keeps host and target names, time changes and explicit geometry" {
+    let source = "volume\tfat16:32\t--align=4\t--label=Board A\r\n"
+    source.push("dir\t/log\r\n\ntime\t2024-01-30T00:01:03.07\nfile\tdocs/manual.txt\t/log/Field notes.txt\t+r-a\n")
+    source.push("bad\t5\t2\npin\t320\tdata blocks/test.bin\t/CFG.BIN\n")
+    let valid = try {
+        let spec = parse_manifest(source)?
+        spec.volume.label == "BOARD A    " && spec.volume.plan.disk.geo.reserved == 4 &&
+            spec.entries.len() == 3 && spec.entries[0].directory && spec.entries[0].time.date == 33 &&
+            spec.entries[1].time.fine == 107 && spec.entries[1].flags == 1 && spec.entries[1].line == 5 &&
+            spec.entries[2].source == "data blocks/test.bin" && spec.entries[2].sector == 320 &&
+            spec.bad[0].first == 5 && spec.bad[0].count == 2
+    } catch { _ => false }
+    assert valid
+}
+
+test "reject source names that escape or depend on the host working directory" {
+    for name in ["/tmp", "../a", "path/../../b", "here/./file", "part//two", "C:\\x", "dir/"] {
+        let text = "volume\tfloppy:1440\nfile\t$name\t/DATA"
+        assert manifest_issue(text).contains("line 2")
+    }
+}
+
+test "manifest diagnostics identify the offending line" {
+    assert manifest_issue("file\ta\t/b").contains("line 1")
+    let header = "volume\tfloppy:1440\n\n"
+    for row in ["pin\t0\ta\t/b", "dir\tfoo", "volume\tfloppy:720", "file\tA\t/b\t+r-r", "bad\t2\t0", "bogus", "time\t0000"] {
+        assert manifest_issue("$header$row").contains("line 3")
+    }
+    assert manifest_issue("volume\tfloppy:720\n${std.text.repeat("dir\t/f\n", 513)}").contains("512")
+}
