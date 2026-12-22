@@ -14,7 +14,7 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
     }
     let action = args[0]
     let job = Request { action, image: args[1] }
-    if action == "info" || action == "space" || action == "tree" || action == "check" {
+    if action == "regions" || action == "info" || action == "space" || action == "tree" || action == "check" {
         if args.len() != 2 { fail Invalid { why: usage() } }
         return job
     }

@@ -1,0 +1,35 @@
+namespace atoll
+
+fn preview_text(args: Vec<str>) -> str {
+    try { preview(profile(args, 2)?) } catch { Invalid { why } => why }
+}
+
+test "plan exposes both tables and the fixed floppy root" {
+    let report = preview_text(["plan", "floppy:1440"])
+    assert report.contains("1457664 payload bytes") && report.contains("Metadata 1.15%")
+    assert report.contains("fat2\t10\t18\t9\t4608")
+    assert report.contains("root\t19\t32\t14\t7168")
+}
+
+test "region map covers every sector exactly once including unallocatable tail" {
+    let valid = try {
+        let d = profile(["plan", "fat16:128", "--align=1", "--cluster=8192", "--slots=1024"], 2)?.disk
+        let cursor: u64 = 0
+        let complete = true
+        for r in regions(d) {
+            if r.start != cursor || r.count == 0 { complete = false }
+            cursor += r.count
+        }
+        complete && cursor == d.geo.sectors && d.geo.group == 16 && region_table(d).contains("tail")
+    } catch { _ => false }
+    assert valid
+}
+
+test "malformed profiles and ambiguous overrides fail" {
+    assert preview_text(["plan", "floppy:1440", "--slots=512"]).contains("fixed")
+    assert preview_text(["plan", "fat16:20", "--align=2", "--align=4"]).contains("duplicate")
+    assert preview_text(["plan", "fat16:-1"]).contains("decimal")
+    assert preview_text(["plan", "fat16:42949672960000"]).contains("digits")
+    assert preview_text(["plan", "fat16:16", "--cluster=0"]).contains("positive")
+    assert preview_text(["plan", "fat16:16", "--slot=256"]).contains("unknown")
+}

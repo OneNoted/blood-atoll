@@ -1,0 +1,43 @@
+namespace atoll
+
+struct Region {
+    name: str,
+    start: u64,
+    count: u64
+}
+
+fn regions(disk: Layout) -> Vec<Region> {
+    let g = disk.geo
+    let list: Vec<Region> = []
+    list.push(Region { name: "reserved", start: 0, count: g.reserved })
+    for copy_id: u64 in 0..g.copies {
+        let start = g.reserved + copy_id * g.table
+        list.push(Region { name: "fat${copy_id + 1}", start, count: g.table })
+    }
+    list.push(Region { name: "root", start: disk.root, count: disk.data - disk.root })
+    let data = disk.clusters * g.group
+    list.push(Region { name: "data", start: disk.data, count: data })
+    let end = disk.data + data
+    if end < g.sectors { list.push(Region { name: "tail", start: end, count: g.sectors - end }) }
+    list
+}
+
+fn region_table(disk: Layout) -> str {
+    let out = "region\tfirst_sector\tlast_sector\tsectors\tbytes"
+    for r in regions(disk) {
+        out.push("\n${r.name}\t${r.start}\t${r.start + r.count - 1}\t${r.count}\t${r.count * disk.geo.sector}")
+    }
+    out
+}
+
+fn preview(plan: Plan) -> str {
+    let d = plan.disk
+    let g = d.geo
+    let out = describe(d)
+    let ratio = (10000 * d.data + g.sectors / 2) / g.sectors
+    let tail = g.sectors - d.data - d.clusters * g.group
+    out.push("\nCapacity ${d.clusters * unit(d)} payload bytes, $tail tail sectors")
+    out.push("\nMetadata ${ratio / 100}.${ratio / 10 % 10}${ratio % 10}%\n\n")
+    out.push(region_table(d))
+    out
+}
