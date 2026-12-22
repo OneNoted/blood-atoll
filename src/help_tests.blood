@@ -1,0 +1,18 @@
+namespace atoll
+
+test "general help covers every topic while focused help hides unrelated commands" {
+    let ok = try {
+        let all = help_text("")?
+        let recovery = help_text("recovery")?
+        let export = help_text("export")?
+        all.contains(build_help()) && all.contains(recovery_help()) &&
+            recovery.contains("boots IMAGE") && !recovery.contains("set IMAGE") &&
+            export.contains("free space and slack") && export.contains("OUT must be new")
+    } catch { _ => false }
+    assert ok
+}
+
+test "unknown help topics are invalid" {
+    let reason = try { help_text("unlisted")? } catch { Invalid { why } => why }
+    assert reason.contains("unknown help topic") && reason.contains("sectors")
+}

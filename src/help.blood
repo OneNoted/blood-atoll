@@ -1,0 +1,105 @@
+namespace atoll
+
+fn help_topics() -> str {
+    "build | edit | inspect | sectors | export | recovery"
+}
+
+fn usage() -> str {
+    "invalid arguments. Use --help or help TOPIC (${help_topics()})"
+}
+
+fn build_help() -> str {
+    let text = "Build and migrate\n"
+    text.push("  plan PROFILE [OPTIONS]                     preview blank geometry\n")
+    text.push("  format PROFILE OUT [OPTIONS] [--label=NAME] [--id=HEX8]\n")
+    text.push("  preview MANIFEST                           preview deployment\n")
+    text.push("  build MANIFEST OUT                         write deployment\n")
+    text.push("  verify MANIFEST IMAGE                      verify every image byte\n")
+    text.push("  firmware MANIFEST OUT                      export a C99 file index\n")
+    text.push("  estimate IMAGE PROFILE [OPTIONS]           preview compact storage\n")
+    text.push("  repack IMAGE PROFILE OUT [OPTIONS]         relocate all files\n")
+    text.push("  compare IMAGE IMAGE [--files]              compare logical contents\n")
+    text.push("Profiles include floppy:KIB (360, 720, 1200, 1440, 2880), fat16:MIB (4..512)\n")
+    text.push("and fat32:MIB (34..512). FAT16/32 accept --align=SECTORS and --cluster=BYTES.\n")
+    text.push("FAT16 also accepts --slots=ROOT_ENTRIES.\n")
+    text
+}
+
+fn edit_help() -> str {
+    let text = "Edit a copy\n"
+    text.push("  put IMAGE /PATH SOURCE OUT                add a new file\n")
+    text.push("  replace IMAGE /PATH SOURCE OUT            replace file data\n")
+    text.push("  remove IMAGE /PATH OUT                    remove file or empty folder\n")
+    text.push("  move IMAGE /OLD /NEW OUT                  rename or move an entry\n")
+    text.push("  mkdir IMAGE /PATH OUT                     create a directory\n")
+    text.push("  volume IMAGE OUT [--label=NAME | --clear] [--id=HEX8]\n")
+    text.push("  set IMAGE /PATH OUT [--attr=+RHS-A] [--at=YYYY-MM-DDTHH:MM:SS.cc]\n")
+    text
+}
+
+fn inspect_help() -> str {
+    let text = "Inspect volumes\n"
+    text.push("  info IMAGE               inspect FAT12/16/32 geometry\n")
+    text.push("  check IMAGE              verify ownership and directory links\n")
+    text.push("  space IMAGE              verify tables and count allocated clusters\n")
+    text.push("  tree IMAGE               list paths, aliases and cluster counts\n")
+    text.push("  inventory IMAGE          list attributes and dates as TSV\n")
+    text.push("  stat IMAGE /PATH         inspect timestamps and storage\n")
+    text.push("  fragment IMAGE           inspect free runs, chain breaks and slack\n")
+    text.push("  fit IMAGE BYTES          preview placement of a new file\n")
+    text
+}
+
+fn sectors_help() -> str {
+    let text = "Address sectors and offsets from zero\n"
+    text.push("  regions IMAGE                         show physical regions\n")
+    text.push("  map IMAGE [FIRST COUNT]               list sector ownership\n")
+    text.push("  sector IMAGE NUMBER                   inspect a physical sector\n")
+    text.push("  hex IMAGE NUMBER [OFFSET LENGTH]      dump bytes within a sector\n")
+    text.push("  extents IMAGE /PATH                   map logical to physical offsets\n")
+    text.push("  range IMAGE /PATH OFFSET LENGTH [OUT] map or extract file bytes\n")
+    text.push("  slice IMAGE FIRST COUNT OUT           save raw sectors\n")
+    text
+}
+
+fn export_help() -> str {
+    let text = "Export\n"
+    text.push("  get IMAGE /PATH OUT                             extract a single file\n")
+    text.push("  view IMAGE OUT [--include=/PATH ... | --embed]  offline HTML explorer\n")
+    text.push("  snapshot IMAGE OUT [--include=/PATH ... | --embed]  JSON index\n")
+    text.push("Explorer and JSON outputs contain metadata only by default. Use --include\n")
+    text.push("for selected file contents. Full --embed includes free space and slack.\n")
+    text
+}
+
+fn recovery_help() -> str {
+    let text = "Diagnose and recover\n"
+    text.push("  audit IMAGE                     evaluate tables independently\n")
+    text.push("  headers IMAGE                   compare FAT32 boot and FSInfo copies\n")
+    text.push("  boots IMAGE [BYTE]              probe FAT32 boot records\n")
+    text.push("  restore IMAGE OUT --fat=1|2     rebuild other table from this copy\n")
+    text.push("  restore IMAGE OUT --boot=BYTE   copy validated boot record to its peer\n")
+    text.push("  restore IMAGE OUT --hints       reconstruct FAT32 free-space hints\n")
+    text.push("  lost IMAGE                      classify unreachable chains\n")
+    text.push("  rescue IMAGE FIRST_CLUSTER OUT  extract a chain including slack\n")
+    text.push("  reconnect IMAGE /DIR OUT        link isolated chains as CHK files\n")
+    text
+}
+
+fn help_text(topic: str) -> str fails { Invalid } {
+    let text = "Atoll | FAT image workshop\n"
+    let groups = ["build", "edit", "inspect", "sectors", "export", "recovery"]
+    let sections = [build_help(), edit_help(), inspect_help(), sectors_help(), export_help(), recovery_help()]
+    let found = false
+    for i: u64 in 0..groups.len() {
+        if topic == "" || topic == groups[i] {
+            text.push("\n")
+            text.push(sections[i])
+            found = true
+        }
+    }
+    if !found { fail Invalid { why: "unknown help topic. Choose ${help_topics()}" } }
+    text.push("\nUse stable unmounted regular image files up to 512 MiB. OUT must be new.\n")
+    text.push("help TOPIC   ${help_topics()}")
+    text
+}

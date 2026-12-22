@@ -1,54 +1,11 @@
 namespace atoll
 
-fn usage() -> str {
-    let text = "Atoll | FAT image workshop\n"
-    text.push("  preview MANIFEST  plan a deployment without writing\n")
-    text.push("  firmware MANIFEST OUT  export a C99 file index\n")
-    text.push("  build MANIFEST OUT  write a deployment image\n")
-    text.push("  verify MANIFEST IMAGE  compare every planned byte\n")
-    text.push("  estimate IMAGE PROFILE [OPTIONS]  preview compact storage\n")
-    text.push("  repack IMAGE PROFILE OUT [OPTIONS]  rebuild contiguous files\n")
-    text.push("  compare IMAGE IMAGE [--files]  compare logical contents\n")
-    text.push("  plan PROFILE [OPTIONS]  preview volume layout\n")
-    text.push("  format PROFILE OUT [OPTIONS] [--label=NAME] [--id=HEX8]\n")
-    text.push("  put IMAGE /PATH SOURCE OUT  add a new file to a copy\n")
-    text.push("  replace IMAGE /PATH SOURCE OUT  update a file in a copy\n")
-    text.push("  remove IMAGE /PATH OUT      remove a file or empty folder\n")
-    text.push("  move IMAGE /OLD /NEW OUT    move or rename an entry\n")
-    text.push("  mkdir IMAGE /PATH OUT       add a directory to a copy\n")
-    text.push("  volume IMAGE OUT [--label=NAME | --clear] [--id=HEX8]\n")
-    text.push("  set IMAGE /PATH OUT [--attr=+RHS-A] [--at=YYYY-MM-DDTHH:MM:SS.cc]\n")
-    text.push("  stat IMAGE /PATH       inspect timestamps and storage\n")
-    text.push("  view IMAGE OUT [--include=/PATH ... | --embed]  interactive offline HTML explorer\n")
-    text.push("  snapshot IMAGE OUT [--include=/PATH ... | --embed]  JSON index\n  --embed includes free space and slack. Use --include for selected file contents.\n")
-    text.push("  inventory IMAGE        list attributes and dates as TSV\n")
-    text.push("  fragment IMAGE       inspect free runs, chain breaks and slack\n")
-    text.push("  fit IMAGE BYTES      preview payload extents before put\n")
-    text.push("  map IMAGE [FIRST COUNT]  sector ownership as TSV\n")
-    text.push("  sector IMAGE NUMBER      inspect a physical sector\n")
-    text.push("  hex IMAGE NUMBER [OFFSET LENGTH]  dump bytes within a sector\n")
-    text.push("  range IMAGE /PATH OFFSET LENGTH [OUT]  map or extract file bytes\n")
-    text.push("  slice IMAGE FIRST COUNT OUT       save raw sectors\n")
-    text.push("  lost IMAGE             classify unreachable allocation chains\n")
-    text.push("  rescue IMAGE FIRST_CLUSTER OUT  export one isolated chain, including slack\n")
-    text.push("  reconnect IMAGE /DIR OUT  collect isolated chains in a new root folder\n")
-    text.push("  audit IMAGE            examine each allocation table independently\n")
-    text.push("  restore IMAGE OUT --fat=1|2  rebuild the other table from this copy\n")
-    text.push("  boots IMAGE [BYTE]     inspect candidate FAT32 boot records\n")
-    text.push("  restore IMAGE OUT --boot=BYTE  copy validated FAT32 boot record to its peer\n")
-    text.push("  restore IMAGE OUT --hints  reconstruct FAT32 free-space hints\n")
-    text.push("  headers IMAGE          compare FAT32 boot and FSInfo copies\n")
-    text.push("  regions IMAGE          show sector ranges as TSV\n")
-    text.push("  info IMAGE   inspect FAT12/16/32 geometry\n  space IMAGE  verify tables and count allocated clusters\n  tree IMAGE   list paths, aliases and extents as TSV\n  check IMAGE  verify active chains and directory links\n  extents IMAGE /PATH  map logical offsets to disk sectors\n  get IMAGE /PATH OUT  copy a file to a new host file\n\nUse a regular unpartitioned image file up to 512 MiB.\n")
-    text.push("Profiles: floppy:KIB, fat16:MIB (4..512), fat32:MIB (34..512)\n")
-    text.push("FAT16/32: --align=SECTORS --cluster=BYTES  FAT16 only: --slots=ROOT_ENTRIES")
-    text
-}
-
 fn dispatch() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
     let action = std.sys.Env.arg(0) ?? ""
-    if action == "--help" || action == "-h" {
-        std.sys.Stdio.println(usage())
+    if action == "--help" || action == "-h" || action == "help" {
+        let topic = std.sys.Env.arg(1) ?? ""
+        if (std.sys.Env.arg(2) ?? "") != "" { fail Invalid { why: usage() } }
+        std.sys.Stdio.println(help_text(topic)?)
         return 0u8
     }
     let args: Vec<str> = []
