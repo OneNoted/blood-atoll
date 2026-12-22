@@ -1,0 +1,54 @@
+namespace atoll
+
+fn attributes(flags: u8) -> str {
+    let names = "RHSVDA"
+    let text = ""
+    let mask: u8 = 1
+    for i: u64 in 0..names.len {
+        if (flags & mask) != 0 { text.push_byte(names[i]) }
+        else { text.push("-") }
+        mask *= 2
+    }
+    text
+}
+
+fn record_offset(d: Layout, book: Catalog, item: Item) -> u64 fails { Invalid } {
+    let byte = item.entry.slot * 32
+    if item.parent == 0 { return d.root * d.geo.sector + byte }
+    for folder in book.items {
+        if !folder.entry.directory || folder.entry.first != item.parent { continue }
+        let block = byte / unit(d)
+        if block >= folder.chain.ids.len() { fail Invalid { why: "entry outside parent folder" } }
+        let cluster = folder.chain.ids[block]
+        return cluster_sector(d, cluster) * d.geo.sector + byte % unit(d)
+    }
+    fail Invalid { why: "missing parent folder" }
+}
+
+fn details(d: Layout, book: Catalog, item: Item) -> str fails { Invalid } {
+    let e = item.entry
+    let at = record_offset(d, book, item)?
+    let allocated = item.chain.ids.len() * unit(d)
+    let out = "${item.path}\nAlias       ${e.short}\nAttributes  ${attributes(e.flags)}"
+    out.push("\nCreated     ${time_text(e.times.created, false, true)}")
+    out.push("\nModified    ${time_text(e.times.modified, false, false)}")
+    out.push("\nAccessed    ${time_text(e.times.accessed, true, false)}")
+    out.push("\nRecord      byte $at, sector ${at / d.geo.sector}, slot ${e.slot}, ${e.long_count} long slots")
+    out.push("\nChain       first cluster ${e.first}, ${item.chain.ids.len()} clusters in ${item.chain.runs} runs")
+    out.push("\nStorage     $allocated bytes allocated")
+    if !e.directory { out.push(", ${e.size} payload, ${allocated - e.size} slack") }
+    out
+}
+
+fn inventory(d: Layout, book: Catalog) -> str {
+    let out = "path\talias\tattributes\tcreated\tmodified\taccessed\tbytes\tallocated\tslack"
+    for item in book.items {
+        let e = item.entry
+        let size = item.chain.ids.len() * unit(d)
+        let slack = if e.directory { "-" } else { "${size - e.size}" }
+        out.push("\n${item.path}\t${e.short}\t${attributes(e.flags)}")
+        out.push("\t${time_text(e.times.created, false, true)}\t${time_text(e.times.modified, false, false)}")
+        out.push("\t${time_text(e.times.accessed, true, false)}\t${e.size}\t$size\t$slack")
+    }
+    out
+}

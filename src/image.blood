@@ -44,6 +44,8 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     if action == "space" { return space_report(disk, space) }
     let book = catalog(fd, disk, bytes.view_of())?
     if action == "tree" { return tree(book) }
+    if action == "inventory" { return inventory(disk, book) }
+    if action == "stat" { return details(disk, book, locate(book, job.path)?)? }
     if space.dirty || space.error { fail Invalid { why: "unclean volume status, inspect with space" } }
     if action == "check" { return "${summary(book)}${label_notice(header.view_of(), book.label)}" }
     if action == "move" { return relocate(fd, disk, bytes, book, job)? }

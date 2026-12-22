@@ -8,7 +8,8 @@ struct Entry {
     flags: u8,
     first: u64,
     size: u64,
-    directory: bool
+    directory: bool,
+    times: Times = Times { created: FatTime {}, modified: FatTime {}, accessed: FatTime {} }
 }
 
 struct Directory {
@@ -101,7 +102,10 @@ fn directory(raw: [u8], first: u64, parent: u64) -> Directory fails { Invalid } 
             let prefix = raw[(slot - pending) * 32..slot * 32]
             name = decode_long(prefix, record)?
         }
-        dir.entries.push(Entry { name, short, long_count: pending, slot, flags, first: id, size, directory: folder })
+        dir.entries.push(Entry {
+            name, short, long_count: pending, slot, flags,
+            first: id, size, directory: folder, times: read_times(record)
+        })
         dir.long_slots += pending
         pending = 0
     }
