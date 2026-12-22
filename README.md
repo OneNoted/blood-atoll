@@ -13,6 +13,17 @@ mise run test
 mise run run -- --help
 ```
 
+## Build the buoy logger disk
+
+```sh
+mise run run -- preview examples/buoy/buoy.atoll
+mise run run -- build examples/buoy/buoy.atoll buoy.img
+mise run run -- verify examples/buoy/buoy.atoll buoy.img
+mise run run -- sector buoy.img 64
+```
+
+The [deployment manifest](examples/buoy/buoy.atoll) puts a startup record at sector 64 and reserves two bad clusters. The [deployment guide](docs/releases/v0.7.0.md) covers tab-separated fields, source restrictions and placement rules.
+
 ## Make a blank image
 
 ```sh
@@ -102,6 +113,6 @@ The checker verifies allocation, directory links and VFAT name sequences. It ski
 
 Run `mise run maps` for a Python cross-check of every sector, including bad clusters and slack.
 
-With `mkfs.fat`, `fsck.fat`, `mdir`, `mattrib`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets. Run `mise run formats` for the reverse direction, including eight fresh images populated by mtools. Run `mise run edits` for full-volume replacement and fragmented subdirectory checks. Run `mise run names` with a UTF-8 locale for multilingual directory moves and VFAT encoding checks. Run `mise run metadata` for directory attributes, labels and timestamps.
+With `mkfs.fat`, `fsck.fat`, `mdir`, `mattrib`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets. Run `mise run formats` for the reverse direction, including eight fresh images populated by mtools. Run `mise run edits` for full-volume replacement and fragmented subdirectory checks. Run `mise run names` with a UTF-8 locale for multilingual directory moves and VFAT encoding checks. Run `mise run metadata` for directory attributes, labels and timestamps. Run `mise run deploy` for deterministic builds, a fragmented FAT16 payload and seven deliberate byte mismatches.
 
 [Release notes](docs/releases/)
