@@ -1,0 +1,71 @@
+namespace atoll
+
+fn base_directory(path: str) -> str {
+    let n = path.len
+    while n > 0 && path[n - 1] != 47 { n -= 1 }
+    path[0..n]
+}
+
+fn load_text(path: str, limit: u64) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let length = regular(path, limit)?
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    let bytes = read_exact(fd, 0, length)?
+    if !std.bytes.is_valid_utf8(bytes.view_of()) { fail Invalid { why: "expected UTF-8 text" } }
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+fn resolve_source(base: str, entry: Supply, limit: u64) -> Supply needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let item = entry
+    let parts = entry.source.split("/")
+    let path = base
+    for i: u64 in 0..parts.len() - 1 {
+        path.push(parts[i])
+        if !(std.sys.Fs.stat(path)?.kind is .Dir) { fail Invalid { why: "expected a regular source directory" } }
+        path.push("/")
+    }
+    path.push(parts[parts.len() - 1])
+    item.source = path
+    item.size = regular(path, limit)?
+    item
+}
+
+fn load_manifest(path: str) -> Manifest needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let spec = parse_manifest(load_text(path, 262144)?)?
+    let root = base_directory(path)
+    let d = spec.volume.plan.disk
+    let limit = d.clusters * unit(d)
+    for i: u64 in 0..spec.entries.len() {
+        let entry = spec.entries[i]
+        if entry.directory { continue }
+        spec.entries[i] = try { resolve_source(root, entry, limit)? }
+            catch { Invalid { why } => fail Invalid { why: "line ${entry.line}: $why" } }
+    }
+    spec
+}
+
+fn deployment_report(spec: Manifest, deployment: Deployment) -> str fails { Invalid } {
+    let d = spec.volume.plan.disk
+    let report = describe(d)
+    let plan = deployment.plan
+    let space = count_space(d, deployment.fat.view_of())?
+    report.push("\nRoot usage ${plan.slots[0]} / ${d.geo.root_slots} slots\n")
+    report.push(space_report(d, space))
+    report.push("\n\nline\tkind\tsector\tclusters\truns\tbytes\tpath")
+    for node in plan.nodes {
+        let entry = node.entry
+        let kind = "file"
+        if entry.directory { kind = "dir" }
+        if entry.sector != 0 { kind = "pin" }
+        let first = first_id(node.chain)
+        let sector = if first == 0 { "-" } else { "${cluster_sector(d, first)}" }
+        report.push("\n${entry.line}\t$kind\t$sector\t${node.chain.ids.len()}\t${node.chain.runs}\t${entry.size}\t${entry.path}")
+    }
+    report
+}
+
+fn deployment_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if args.len() != 2 { fail Invalid { why: usage() } }
+    let spec = load_manifest(args[1])?
+    deployment_report(spec, place_manifest(spec)?)?
+}
