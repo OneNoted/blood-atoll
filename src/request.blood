@@ -12,7 +12,8 @@ struct Request {
     destination: str = "",
     flags: Flags = Flags {},
     time: FatTime = FatTime {},
-    identity: IdentityChange = IdentityChange {}
+    identity: IdentityChange = IdentityChange {},
+    profile_args: Vec<str> = []
 }
 
 fn request(args: Vec<str>) -> Request fails { Invalid } {
@@ -22,6 +23,11 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
     }
     let action = args[0]
     let job = Request { action, image: args[1] }
+    if action == "estimate" && args.len() >= 3 {
+        job.profile_args = ["plan", args[2]]
+        for i: u64 in 3..args.len() { job.profile_args.push(args[i]) }
+        return job
+    }
     if action == "fit" && args.len() == 3 {
         job.count = decimal(args[2])?
         return job

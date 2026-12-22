@@ -1,0 +1,44 @@
+namespace atoll
+
+fn packing_example() -> Catalog {
+    let book = Catalog { label: "BOX", files: 1, dirs: 1, payload: 1025 }
+    let dir = Entry { name: "D", short: "D", slot: 1, long_count: 0, flags: 16u8, directory: true, first: 6, size: 0 }
+    let file = Entry { name: "Readme", short: "README", slot: 27, long_count: 1, flags: 32u8, directory: false, first: 5, size: 1025 }
+    book.items.push(Item { path: "/D", depth: 1, parent: 0, entry: dir, chain: Chain { ids: [6, 8], runs: 2 } })
+    book.items.push(Item { path: "/D/Readme", depth: 2, parent: 6, entry: file, chain: Chain { ids: [5, 9, 10], runs: 2 } })
+    book
+}
+
+test "packed directories exclude deleted entries while preserving long names and dot links" {
+    let ok = try {
+        let book = packing_example()
+        let slots = live_slots(book)
+        let a = pack_layout(book, sample_disk(12, 4))?
+        let b = pack_layout(book, sample_disk(32, 5))?
+        let run = b.runs.get(5u64) ?? fail Invalid { why: "file missing" }
+        (slots.get(6u64) ?? 0u64) == 4 && a.root_slots == 2 && a.next == 6 &&
+            b.root_bytes == 512 && b.next == 7 && b.directories == 512 && b.reads == 2 &&
+            b.slack == 511 && run.first == 4 && run.count == 3
+    } catch { _ => false }
+    assert ok
+}
+
+test "estimate reports both root and payload capacity failures" {
+    let d = sample_disk(12, 4)
+    d.geo.root_slots = 1
+    let book = packing_example()
+    let small = try { let _ = pack_layout(book, d)?; "" } catch { Invalid { why } => why }
+    let full = try { let _ = pack_layout(book, sample_disk(32, 4))?; "" } catch { Invalid { why } => why }
+    assert small.contains("2 root slots") && full.contains("/D/Readme: need 3 clusters with 2 remaining")
+}
+
+test "new root alone consumes a cluster on wide targets" {
+    let plan = try { pack_layout(Catalog {}, sample_disk(32, 1))? } catch { _ => Packing {} }
+    assert plan.next == 3 && plan.root_slots == 0
+}
+
+test "classic reserved numbers cannot be used to absorb overflow" {
+    let plan = Packing { next: 4079 }
+    let full = try { pack_range(mut plan, sample_disk(12, 4084), 5, 2)?; false } catch { _ => true }
+    assert full
+}

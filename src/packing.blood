@@ -1,0 +1,90 @@
+namespace atoll
+
+copy struct PackedRun {
+    first: u64,
+    count: u64
+}
+
+struct Packing {
+    runs: Map<u64, PackedRun> = Map.new(),
+    next: u64 = 2,
+    root_slots: u64 = 0,
+    root_bytes: u64 = 0,
+    directories: u64 = 0,
+    slack: u64 = 0,
+    reads: u64 = 0
+}
+
+fn live_slots(book: Catalog) -> Map<u64, u64> {
+    let slots: Map<u64, u64> = Map.new()
+    slots.insert(0u64, if book.label == "" { 0u64 } else { 1u64 })
+    for item in book.items {
+        let n = slots.get(item.parent) ?? 0u64
+        slots.insert(item.parent, n + item.entry.long_count + 1)
+        if item.entry.directory { slots.insert(item.entry.first, 2u64) }
+    }
+    slots
+}
+
+fn pack_range(mut pack: Packing, d: Layout, old: u64, count: u64) fails { Invalid } {
+    if count == 0 { return }
+    let limit = d.clusters + 2
+    if limit > reserved_start(d.bits) { limit = reserved_start(d.bits) }
+    if count > limit - pack.next {
+        fail Invalid { why: "need $count clusters with ${limit - pack.next} remaining" }
+    }
+    if pack.runs.contains_key(old) { fail Invalid { why: "duplicate source allocation" } }
+    pack.runs.insert(old, PackedRun { first: pack.next, count })
+    pack.next += count
+}
+
+fn pack_layout(book: Catalog, d: Layout) -> Packing fails { Invalid } {
+    let slots = live_slots(book)
+    let pack = Packing { root_slots: slots.get(0u64) ?? 0u64 }
+    let bytes = unit(d)
+    if d.bits == 32 {
+        let count = (pack.root_slots * 32 + bytes - 1) / bytes
+        if count == 0 { count = 1 }
+        pack.root_bytes = count * bytes
+        if pack.root_bytes > 2097152 { fail Invalid { why: "root directory exceeds 2 MiB" } }
+        pack_range(mut pack, d, 0, count)?
+    } else {
+        pack.root_bytes = d.geo.root_slots * 32
+        if pack.root_slots > d.geo.root_slots {
+            fail Invalid { why: "need ${pack.root_slots} root slots, target has ${d.geo.root_slots}" }
+        }
+    }
+    for item in book.items {
+        let e = item.entry
+        let count = (e.size + bytes - 1) / bytes
+        if e.directory {
+            let needed = slots.get(e.first) ?? fail Invalid { why: "unknown directory" }
+            count = (needed * 32 + bytes - 1) / bytes
+            pack.directories += count * bytes
+            if count * bytes > 2097152 || pack.directories > 8388608 {
+                fail Invalid { why: "${item.path}: target directory storage limit exceeded" }
+            }
+        } else {
+            pack.slack += count * bytes - e.size
+            pack.reads += item.chain.runs
+            if pack.reads > 16384 { fail Invalid { why: "more than 16384 source file extents" } }
+        }
+        try { pack_range(mut pack, d, e.first, count)? }
+            catch { Invalid { why } => fail Invalid { why: "${item.path}: $why" } }
+    }
+    pack
+}
+
+fn packing_report(book: Catalog, d: Layout, pack: Packing, source: Space) -> str {
+    let text = describe(d)
+    let used = pack.next - 2
+    let free = d.clusters - used
+    text.push("\nRoot usage      ${pack.root_slots} / ${pack.root_bytes / 32} slots")
+    text.push("\nSubdirectories  ${pack.directories} bytes")
+    text.push("\nFiles           ${book.payload} bytes + ${pack.slack} slack bytes")
+    text.push("\nAllocated       $used clusters")
+    text.push("\nFree            $free clusters   ${free * unit(d)} bytes")
+    text.push("\nFragmentation   ${book.fragmented} split chains become contiguous")
+    if source.bad != 0 { text.push("\nNew media omits ${source.bad} source bad-cluster markers") }
+    text
+}
