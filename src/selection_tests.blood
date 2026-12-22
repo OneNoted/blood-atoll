@@ -1,0 +1,35 @@
+namespace atoll
+
+test "selected files cannot accidentally include the whole volume" {
+    assert !request_ok(["view", "in", "out", "--include=/LOG", "--embed"])
+    assert !request_ok(["snapshot", "in", "out", "--include=/"])
+    assert !request_ok(["snapshot", "in", "out", "--include=LOG"])
+    let ok = try {
+        let job = request(["snapshot", "in", "out", "--include=/A", "--include=/Path B"])?
+        job.includes.len() == 2 && !job.embed && job.includes[1] == "/Path B"
+    } catch { _ => false }
+    assert ok
+}
+
+test "selection resolves aliases once and rejects non-files" {
+    let book = packing_example()
+    book.items[1].entry.short = "R~1"
+    let ok = try {
+        let one = included_files(book, ["/d/R~1"])?
+        one.len() == 1 && one[0] == 1
+    } catch { _ => false }
+    assert ok
+    let duplicate = try { let _ = included_files(book, ["/D/Readme", "/d/r~1"])?; false } catch { _ => true }
+    let directory = try { let _ = included_files(book, ["/D"])?; false } catch { _ => true }
+    let missing = try { let _ = included_files(book, ["/MISSING"])?; false } catch { _ => true }
+    assert duplicate && directory && missing
+}
+
+test "selection enforces the total file budget before payload reads" {
+    let book = packing_example()
+    book.items[1].entry.size = 1048576
+    let allowed = try { let _ = included_files(book, ["/D/README"])?; true } catch { _ => false }
+    book.items[1].entry.size += 1
+    let oversized = try { let _ = included_files(book, ["/D/README"])?; false } catch { _ => true }
+    assert allowed && oversized
+}

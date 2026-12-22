@@ -63,6 +63,9 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
         if job.embed {
             index = embed_image(fd, disk, index)?
             mode = "full image including free space and slack"
+        } else if job.includes.len() != 0 {
+            index = include_payloads(fd, disk, book, index, job.includes)?
+            mode = "metadata and ${job.includes.len()} selected files without slack"
         }
         if action == "view" { index = view_document(index)? }
         save_text(job.output, index)?
