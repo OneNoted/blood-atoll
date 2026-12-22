@@ -1,0 +1,57 @@
+namespace atoll
+
+fn sample_part(mut raw: std.bytes.Bytes, slot: u64, kind: u8, first: u64, count: u64) {
+    put_word(mut raw, 510, 43605)
+    let at = 446 + (slot - 1) * 16
+    raw.set(at + 4, kind)
+    put_dword(mut raw, at + 8, first)
+    put_dword(mut raw, at + 12, count)
+}
+
+test "primary slots retain physical numbering and use only LBA fields" {
+    let raw = zeros(512)
+    sample_part(mut raw, 4, 28u8, 1024, 1024)
+    sample_part(mut raw, 2, 131u8, 1, 1023)
+    raw.set(494, 128u8)
+    raw.set(495, 254u8)
+    let ok = try {
+        let parts = primary_parts(raw.view_of(), 2048 * 512)?
+        let fat = choose_partition(parts, 4)?
+        let unsupported = try { let _ = choose_partition(parts, 2)?; false } catch { _ => true }
+        let missing = try { let _ = choose_partition(parts, 1)?; false } catch { _ => true }
+        parts.len() == 2 && fat.active && partition_bits(fat.kind) == 32 &&
+            fat.start == 524288 && fat.length == 524288 && unsupported && missing
+    } catch { _ => false }
+    assert ok
+}
+
+fn primary_error(raw: std.bytes.Bytes) -> str {
+    try { let _ = primary_parts(raw.view_of(), 512 * 100)?; "" } catch { Invalid { why } => why }
+}
+
+test "unsupported entries still prevent overlaps and protective hybrids" {
+    let raw = zeros(512)
+    sample_part(mut raw, 1, 1u8, 1, 50)
+    sample_part(mut raw, 2, 5u8, 50, 25)
+    assert primary_error(raw).contains("overlap")
+    sample_part(mut raw, 2, 238u8, 51, 49)
+    assert primary_error(raw).contains("GPT")
+    sample_part(mut raw, 2, 5u8, 51, 49)
+    raw.set(446, 128u8)
+    raw.set(462, 128u8)
+    assert primary_error(raw).contains("multiple active")
+    raw.set(462, 1u8)
+    assert primary_error(raw).contains("invalid active")
+}
+
+test "primary table rejects ranges extending past the final byte" {
+    let raw = zeros(512)
+    sample_part(mut raw, 1, 4u8, 2, 98)
+    assert primary_error(raw) == ""
+    sample_part(mut raw, 1, 4u8, 2, 99)
+    assert primary_error(raw).contains("range")
+    sample_part(mut raw, 1, 4u8, 4294967295, 4294967295)
+    assert primary_error(raw).contains("range")
+    sample_part(mut raw, 1, 4u8, 0, 100)
+    assert primary_error(raw).contains("range")
+}
