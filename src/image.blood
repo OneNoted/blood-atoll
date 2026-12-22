@@ -59,8 +59,13 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     if space.dirty || space.error { fail Invalid { why: "unclean volume status, inspect with space" } }
     if action == "snapshot" {
         let index = snapshot(disk, header.view_of(), bytes.view_of(), book, space)?
+        let mode = "metadata only"
+        if job.embed {
+            index = embed_image(fd, disk, index)?
+            mode = "full image including free space and slack"
+        }
         save_text(job.output, index)?
-        return "Saved ${index.len} bytes of volume metadata"
+        return "Saved ${index.len} bytes, $mode"
     }
     if action == "check" {
         let start = if disk.bits == 32 { 66u64 } else { 38u64 }

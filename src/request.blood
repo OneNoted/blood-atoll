@@ -17,7 +17,8 @@ struct Request {
     files_only: bool = false,
     table_number: u64 = 0,
     boot_source: bool = false,
-    repair_hints: bool = false
+    repair_hints: bool = false,
+    embed: bool = false
 }
 
 fn request(args: Vec<str>) -> Request fails { Invalid } {
@@ -27,7 +28,9 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
     }
     let action = args[0]
     let job = Request { action, image: args[1] }
-    if action == "snapshot" && args.len() == 3 {
+    if action == "snapshot" {
+        if args.len() != 3 && (args.len() != 4 || args[3] != "--embed") { fail Invalid { why: usage() } }
+        job.embed = args.len() == 4
         job.output = args[2]
         return job
     }

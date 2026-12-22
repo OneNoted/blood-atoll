@@ -1,0 +1,31 @@
+namespace atoll
+
+test "sparse sectors omit only complete zero sectors and preserve exact addresses" {
+    let block = packed([0, 0, 0, 10, 255, 17, 0, 0])
+    let empty = zeros(2)
+    let data = SparseImage {}
+    let ok = try {
+        encode_sectors(mut data, 7, block.view_of(), empty.view_of())?
+        encode_sectors(mut data, 41, block.view_of()[0..4], empty.view_of())?
+        true
+    } catch { _ => false }
+    assert ok && data.bytes == 6
+    assert data.fields == "\"8\":\"000A\",\"9\":\"FF11\",\"42\":\"000A\""
+}
+
+test "embedding stops at the nonzero sector budget" {
+    let data = SparseImage { bytes: 1048576 }
+    let sector = packed([1, 0])
+    let empty = zeros(2)
+    let full = try { encode_sectors(mut data, 10, sector.view_of(), empty.view_of())?; false } catch { _ => true }
+    assert full && data.fields == ""
+}
+
+test "metadata export requires an explicit request to embed bytes" {
+    let ok = try {
+        let index = request(["snapshot", "in", "out"])?
+        let archive = request(["snapshot", "in", "out", "--embed"])?
+        !index.embed && archive.embed
+    } catch { _ => false }
+    assert ok && !request_ok(["snapshot", "in", "out", "--embed-all"])
+}
