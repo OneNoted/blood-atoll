@@ -33,6 +33,17 @@ cc -std=c99 -I. examples/buoy/reader.c -o buoy-reader
 cmp examples/buoy/frame.txt start.txt
 ```
 
+## Explore an image offline
+
+```sh
+mise run run -- view buoy.img buoy.html --embed
+mise run run -- view buoy.img selected.html --include=/START.TXT
+mise run run -- snapshot buoy.img inventory.json
+mise run run -- range buoy.img /START.TXT 7 10
+```
+
+Open the HTML file locally to search names, inspect extents and jump between file bytes and physical sectors. Run the exporter from this repository root. The [explorer guide](docs/releases/v0.12.0.md) covers controls and the [JSON schema](docs/snapshot.md) describes the standalone index. Both formats default to metadata only. **Full embedding includes free space, deleted records and slack.** Use it only on images you can disclose in full.
+
 ## Make a blank image
 
 ```sh
@@ -137,7 +148,7 @@ The checker verifies allocation, directory links and VFAT name sequences. It ski
 
 ## Interoperability
 
-Run `mise run maps` for a Python cross-check of every sector, including bad clusters and slack.
+Run `mise run snapshots` to verify JSON contents and file ranges. Run `mise run atlas` with Chromium available as `chromium` or set the `CHROMIUM` executable path for offline browser tests. Run `mise run maps` for a Python cross-check of every sector, including bad clusters and slack.
 
 With `mkfs.fat`, `fsck.fat`, `mdir`, `mattrib`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets. Run `mise run formats` for the reverse direction, including eight fresh images populated by mtools. Run `mise run edits` for full-volume replacement and fragmented subdirectory checks. Run `mise run names` with a UTF-8 locale for multilingual directory moves and VFAT encoding checks. Run `mise run metadata` for directory attributes, labels and timestamps. Run `mise run deploy` for deterministic builds, a fragmented FAT16 payload and seven deliberate byte mismatches. Run `mise run wide` for FAT32 inspection and formatting, and `mise run wide-edits` for FAT32 changes and pinned deployments. Run `mise run repack` for cross-width migrations and byte comparisons. Run `mise run recovery` to check damaged mirrors and orphan recovery. With a C99 compiler, `mise run firmware` compiles and exercises a sector reader against built images.
 
