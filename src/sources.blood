@@ -65,7 +65,12 @@ fn deployment_report(spec: Manifest, deployment: Deployment) -> str fails { Inva
 }
 
 fn deployment_command(args: Vec<str>) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    if args.len() != 2 { fail Invalid { why: usage() } }
+    let preview_only = args[0] == "preview"
+    let count = if preview_only { 2u64 } else { 3u64 }
+    if args.len() != count { fail Invalid { why: usage() } }
     let spec = load_manifest(args[1])?
-    deployment_report(spec, place_manifest(spec)?)?
+    let deployment = place_manifest(spec)?
+    if preview_only { return deployment_report(spec, deployment)? }
+    let image = assemble(spec.volume, deployment)?
+    deliver(args[2], image, spec.volume.plan.disk.geo.sector, args[0] == "verify")?
 }
