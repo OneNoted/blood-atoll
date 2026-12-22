@@ -1,0 +1,49 @@
+namespace atoll
+
+test "packed FAT12 writes straddling a sector preserve their neighbor" {
+    let fat = zeros(1024)
+    set_link(mut fat, 12, 340, 4095)
+    set_link(mut fat, 12, 341, 317)
+    assert fat_entry(fat.view_of(), 12, 340) == 4095
+    assert fat_entry(fat.view_of(), 12, 341) == 317
+    set_link(mut fat, 12, 340, 123)
+    assert fat_entry(fat.view_of(), 12, 340) == 123
+    assert fat_entry(fat.view_of(), 12, 341) == 317
+}
+
+test "skip short free runs to keep a file contiguous" {
+    let disk = sample_disk(12, 10)
+    let fat = initial_table(disk)
+    set_link(mut fat, 12, 4, 4087)
+    set_link(mut fat, 12, 7, 4095)
+    let actual = try { allocate(disk, mut fat, 4)? } catch { _ => Chain {} }
+    assert actual.runs == 1 && first_id(actual) == 8
+    assert fat_entry(fat.view_of(), 12, 8) == 9
+    assert fat_entry(fat.view_of(), 12, 11) == 4095
+    assert fat_entry(fat.view_of(), 12, 2) == 0
+    release(mut fat, 12, actual)
+    assert fat_entry(fat.view_of(), 12, 11) == 0
+    assert fat_entry(fat.view_of(), 12, 4) == 4087
+}
+
+test "fall back to separated free intervals while skipping bad sectors" {
+    let disk = sample_disk(16, 5)
+    let fat = initial_table(disk)
+    set_link(mut fat, 16, 3, 65527)
+    set_link(mut fat, 16, 5, 65535)
+    let actual = try { allocate(disk, mut fat, 3)? } catch { _ => Chain {} }
+    assert actual.runs == 3 && first_id(actual) == 2
+    assert fat_entry(fat.view_of(), 16, 2) == 4 && fat_entry(fat.view_of(), 16, 4) == 6
+    assert fat_entry(fat.view_of(), 16, 6) == 65535
+}
+
+test "out of space leaves a packed table untouched" {
+    let disk = sample_disk(12, 5)
+    let fat = initial_table(disk)
+    let before = initial_table(disk)
+    let issue = try { let _ = allocate(disk, mut fat, 6)?; "" } catch { Invalid { why } => why }
+    assert issue.contains("only 5 available")
+    assert std.bytes.eq(fat.view_of(), before.view_of())
+    let empty = try { allocate(disk, mut fat, 0)? } catch { _ => Chain { ids: [2] } }
+    assert first_id(empty) == 0
+}

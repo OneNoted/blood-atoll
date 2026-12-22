@@ -18,6 +18,12 @@ fn cluster_sector(d: Layout, id: u64) -> u64 requires id >= 2 {
     d.data + (id - 2) * d.geo.group
 }
 
+fn append_cluster(mut path: Chain, id: u64) {
+    let count = path.ids.len()
+    if count == 0 || path.ids[count - 1] + 1 != id { path.runs += 1 }
+    path.ids.push(id)
+}
+
 fn trace(d: Layout, bytes: [u8], mut seen: Ownership, first: u64) -> Chain fails { Invalid } {
     let path = Chain {}
     let id = first
@@ -29,9 +35,7 @@ fn trace(d: Layout, bytes: [u8], mut seen: Ownership, first: u64) -> Chain fails
         if prior == seen.serial { fail Invalid { why: "cycle at cluster $id" } }
         if prior != 0 { fail Invalid { why: "cross-link at cluster $id" } }
         seen.owners.insert(id, seen.serial)
-        let count = path.ids.len()
-        if count == 0 || path.ids[count - 1] + 1 != id { path.runs += 1 }
-        path.ids.push(id)
+        append_cluster(mut path, id)
         let next = fat_entry(bytes, d.bits, id)
         if next >= reserved + 8 { break }
         if next == reserved + 7 { fail Invalid { why: "chain reaches bad cluster $id" } }
