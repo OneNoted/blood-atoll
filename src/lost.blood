@@ -89,11 +89,13 @@ fn isolated_chain(d: Layout, fat: [u8], live: Ownership, parts: Vec<LostSegment>
     fail Invalid { why: "cluster $head does not start a lost segment" }
 }
 
-fn lost_command(fd: std.os.Fd, d: Layout, fat: [u8], job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn lost_command(fd: std.os.Fd, d: Layout, bytes: std.bytes.Bytes, job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let seen = Ownership {}
-    let _ = live_catalog(fd, d, fat, mut seen)?
+    let fat = bytes.view_of()
+    let book = live_catalog(fd, d, fat, mut seen)?
     let parts = lost_segments(d, fat, seen)?
     if job.action == "lost" { return lost_report(d, parts) }
+    if job.action == "reconnect" { return reconnect(fd, d, bytes, book, job, parts)? }
     let chain = isolated_chain(d, fat, seen, parts, job.count)?
     let size = chain.ids.len() * unit(d)
     extract(fd, extents(d, chain, size), job.output)?

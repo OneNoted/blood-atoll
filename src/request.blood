@@ -32,6 +32,11 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
         return job
     }
     if (action == "audit" || action == "lost") && args.len() == 2 { return job }
+    if action == "reconnect" && args.len() == 4 {
+        job.path = args[2]
+        job.output = args[3]
+        return job
+    }
     if action == "rescue" && args.len() == 4 {
         job.count = decimal(args[2])?
         if job.count < 2 { fail Invalid { why: "expected a data cluster number" } }
