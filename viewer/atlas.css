@@ -51,6 +51,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, #grid:focus-vis
 .node svg { width: 17px; flex: none; color: var(--sea) }
 .node .title { flex: 1; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; unicode-bidi: plaintext }
 .node .amount, .node .split { font: 11px var(--mono); color: var(--faint); white-space: nowrap }
+.node .tag { color: var(--sea); font: 11px var(--mono) }
+.locate { margin-top: 12px; display: flex; align-items: center; gap: 9px; font-size: 13px }
+.locate input { font: 12px var(--mono); width: 110px; padding: 5px }
 .node .split { color: #8d5211 }
 .pages { padding: 4px 16px 12px; color: var(--faint) }
 .pages[hidden] { display: none }

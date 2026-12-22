@@ -1,0 +1,83 @@
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { once } from "node:events"
+import { pathToFileURL } from "node:url"
+
+export async function inspectBrowser(profile, exercise) {
+  const browser = spawn(process.env.CHROMIUM || "chromium", [
+    "--headless", "--disable-extensions", "--no-first-run", "--disable-background-networking", "--disable-sync",
+    "--disable-gpu", "--host-resolver-rules=MAP * ~NOTFOUND", "--remote-debugging-pipe",
+    "--user-data-dir=" + profile, "about:blank"
+  ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] })
+  await once(browser, "spawn")
+  let pending = ""
+  let id = 0
+  let sessionId
+  const inflight = new Map()
+  const errors = []
+  const requests = []
+  const complete = once(browser, "exit")
+  browser.stdio[4].setEncoding("utf8")
+  browser.stdio[4].on("data", chunk => {
+    pending += chunk
+    const frames = pending.split("\0")
+    pending = frames.pop()
+    for (const raw of frames) {
+      const msg = JSON.parse(raw)
+      if (msg.id && inflight.has(msg.id)) {
+        const { resolve, reject, timer } = inflight.get(msg.id)
+        clearTimeout(timer)
+        inflight.delete(msg.id)
+        if (msg.error) reject(new Error(msg.error.message))
+        else resolve(msg.result)
+      } else if (msg.method === "Runtime.exceptionThrown") {
+        errors.push(msg.params.exceptionDetails.exception?.description)
+      } else if (msg.method === "Network.requestWillBeSent") {
+        requests.push(msg.params.request.url)
+      }
+    }
+  })
+
+  function call(method, params = {}) {
+    const packet = { id: ++id, method, params, sessionId }
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(method + " timed out")), 10000)
+      inflight.set(packet.id, { resolve, reject, timer })
+      browser.stdio[3].write(JSON.stringify(packet) + "\0")
+    })
+  }
+
+  async function evaluate(expression) {
+    const reply = await call("Runtime.evaluate", { expression, returnByValue: true })
+    assert.equal(reply.exceptionDetails, undefined, reply.exceptionDetails?.exception?.description)
+    return reply.result.value
+  }
+
+  async function open(path, width = 1280, height = 900) {
+    const url = pathToFileURL(path).href
+    await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false })
+    const response = await call("Page.navigate", { url })
+    assert.equal(response.errorText, undefined)
+    for (let i = 0; i < 100; ++i) {
+      if (await evaluate("location.href === " + JSON.stringify(url) + " && document.readyState === 'complete'")) return
+    }
+    throw new Error("Page did not load")
+  }
+
+  try {
+    const target = await call("Target.createTarget", { url: "about:blank" })
+    sessionId = (await call("Target.attachToTarget", { targetId: target.targetId, flatten: true })).sessionId
+    for (const domain of ["Page", "Network", "Runtime"]) await call(domain + ".enable")
+    await exercise({ evaluate, open, call })
+    assert.deepEqual(errors, [])
+    assert(requests.length > 0 && requests.every(url => url.startsWith("file:///")))
+  } finally {
+    for (const pending of inflight.values()) clearTimeout(pending.timer)
+    if (browser.exitCode === null) {
+      browser.stdio[3].write(JSON.stringify({ id: ++id, method: "Browser.close" }) + "\0")
+      const timer = setTimeout(() => browser.kill(), 2000)
+      await complete
+      clearTimeout(timer)
+    }
+  }
+}

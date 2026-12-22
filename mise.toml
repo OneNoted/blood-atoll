@@ -1,5 +1,6 @@
 [tools]
 python = "3.14.7"
+node = "26.13.1"
 rust = "1.96.1"
 
 [tools."cargo:AfkaraLP/transfusion"]
@@ -52,3 +53,6 @@ run = "python3 tools/repack.py"
 
 [tasks.recovery]
 run = "python3 tools/recovery.py"
+
+[tasks.atlas]
+run = "node tools/atlas.mjs"

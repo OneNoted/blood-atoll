@@ -80,11 +80,13 @@ function size(n) {
 
 function setup() {
   const id = hex(volume.serial, 8)
-  const mode = volume.image ? "Full image" : "Metadata only"
+  const subset = volume.payloads ? Object.keys(volume.payloads).length : 0
+  const mode = volume.image ? "Full image" : subset ? subset + " included" : "Metadata only"
   $("mode").textContent = mode
   $("label").textContent = volume.label || "Untitled volume"
   $("identity").textContent = "FAT" + volume.bits + "  /  " + id.slice(0, 4) + "-" + id.slice(4) + "  /  " + bytes(sectorBytes) + " sectors"
-  $("footnote").textContent = volume.image ? "Includes free space and slack." : "File contents are excluded."
+  $("footnote").textContent = volume.image ? "Includes free space and slack."
+    : subset ? "Selected files only. Slack is excluded." : "File contents are excluded."
   describe($("metrics"), [
     ["Capacity", size(total)], ["Free", size(volume.free * unit)],
     ["Files", number(volume.files)], ["Split chains", number(volume.fragmented)]
@@ -134,13 +136,15 @@ function setup() {
     renderPanel()
   }
   filterEntries()
-  const initial = entries.find(e => e.kind === "file" && e.size > 0) || entries[0]
+  const initial = entries.find(e => volume.payloads?.[e.id]) ||
+    entries.find(e => e.kind === "file" && e.size > 0) || entries[0]
   if (initial) selectEntry(initial)
   else selectSector(0)
 }
 
 function matches(item) {
   switch ($("filter").value) {
+    case "included": return e.kind === "file" && (volume.image || volume.payloads?.[e.id] !== undefined)
     case "split": return item.runs > 1
     case "hidden": return item.flags.includes("H")
     case "readonly": return item.flags.includes("R")
@@ -189,6 +193,7 @@ function renderList() {
     row.setAttribute("aria-label", e.path)
     if (!searching) row.style.paddingLeft = (9 + Math.min(5, path.length - 2) * 13) + "px"
     row.append(icon(e.kind), node("span", searching ? e.path : path.at(-1), "title"))
+    if (volume.payloads?.[e.id] !== undefined) row.append(node("span", "incl.", "tag"))
     if (e.runs > 1) row.append(node("span", e.runs + " runs", "split"))
     if (e.kind === "file") row.append(node("span", size(e.size), "amount"))
     list.append(row)
@@ -328,6 +333,30 @@ function addNote(text) {
   $("panel").append(node("p", text, "note"))
 }
 
+function byteLocator(item) {
+  const box = node("div", "", "locate")
+  const label = node("label", "File byte")
+  const field = node("input")
+  label.htmlFor = field.id = "fileByte"
+  field.type = "number"
+  field.min = 0
+  field.max = item.size - 1
+  field.value = 0
+  field.required = true
+  const locate = () => {
+    if (!field.reportValidity()) return
+    const n = field.valueAsNumber
+    const run = runs[item.id].find(r => n >= r.logical && n < r.logical + r.bytes)
+    const address = run.start * sectorBytes + n - run.logical
+    inspectBytes(address, 1)
+  }
+  field.onkeydown = event => {
+    if (event.key === "Enter") locate()
+  }
+  box.append(label, field, action("Locate", locate))
+  $("panel").append(box)
+}
+
 function entryPanel(item) {
   const details = node("dl")
   if (item) {
@@ -362,6 +391,7 @@ function entryPanel(item) {
     describe(details, fields)
   }
   $("panel").append(details)
+  if (item?.kind === "file" && item.size) byteLocator(item)
 }
 
 function runPanel(item, showFrom) {
@@ -411,29 +441,37 @@ function runPanel(item, showFrom) {
 function hexPanel() {
   const address = sector * sectorBytes
   addHeading("Sector " + number(sector))
-  if (!volume.image) {
-    addNote("This report contains metadata only. Export with --embed to inspect bytes, including free space and slack.")
+  if (highlight) addNote("Image byte " + number(address + highlight.start) + " · sector offset " + highlight.start)
+  const span = spanAt(sector)
+  const file = volume.payloads?.[span.owner]
+  const logical = span.logical + (sector - span.start) * sectorBytes
+  let data
+  if (volume.image) data = volume.image[sector] ?? "00".repeat(sectorBytes)
+  else if (file !== undefined && logical * 2 < file.length) data = file.slice(logical * 2, (logical + sectorBytes) * 2)
+  else {
+    addNote(volume.payloads ? "These bytes are outside the selected file contents." :
+      "This report contains metadata only. Use --include=/PATH for selected files or --embed for the entire image.")
     return
   }
-  const data = volume.image[sector] ?? "00".repeat(sectorBytes)
   const block = node("div", "", "scroll hex")
   for (let start = 0; start < sectorBytes; start += 16) {
     const row = node("div")
     row.append(node("b", hex(address + start, 8) + "   "))
     let ascii = ""
     for (let i = start; i < start + 16; i++) {
-      const pair = data.slice(i * 2, i * 2 + 2)
+      const pair = data.slice(i * 2, i * 2 + 2) || "··"
       const c = parseInt(pair, 16)
       const active = highlight && i >= highlight.start && i < highlight.start + highlight.count
       row.append(active ? node("mark", pair) : pair, i % 16 === 7 ? "  " : " ")
-      ascii += c >= 32 && c <= 126 ? String.fromCharCode(c) : "."
+      ascii += Number.isNaN(c) ? " " : c >= 32 && c <= 126 ? String.fromCharCode(c) : "."
     }
     row.append(node("b", "  " + ascii))
     block.append(row)
   }
   $("panel").append(block)
   if (highlight) block.scrollTop = Math.max(0, Math.floor(highlight.start / 16) - 2) * block.firstElementChild.offsetHeight
-  addNote("Absolute image byte addresses in hexadecimal · ASCII preview")
+  addNote(volume.image ? "Absolute image byte addresses in hexadecimal · ASCII preview" :
+    "Dots indicate omitted bytes. File slack is excluded.")
 }
 
 function renderPanel() {
