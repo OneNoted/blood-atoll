@@ -19,6 +19,7 @@ fn usage() -> str {
     text.push("  volume IMAGE OUT [--label=NAME | --clear] [--id=HEX8]\n")
     text.push("  set IMAGE /PATH OUT [--attr=+RHS-A] [--at=YYYY-MM-DDTHH:MM:SS.cc]\n")
     text.push("  stat IMAGE /PATH       inspect timestamps and storage\n")
+    text.push("  view IMAGE OUT [--embed]  interactive offline HTML explorer\n")
     text.push("  snapshot IMAGE OUT [--embed]  JSON metadata, optionally entire media incl. slack\n")
     text.push("  inventory IMAGE        list attributes and dates as TSV\n")
     text.push("  fragment IMAGE       inspect free runs, chain breaks and slack\n")

@@ -57,13 +57,14 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     if action == "inventory" { return inventory(disk, book) }
     if action == "stat" { return details(disk, book, locate(book, job.path)?)? }
     if space.dirty || space.error { fail Invalid { why: "unclean volume status, inspect with space" } }
-    if action == "snapshot" {
+    if action == "snapshot" || action == "view" {
         let index = snapshot(disk, header.view_of(), bytes.view_of(), book, space)?
         let mode = "metadata only"
         if job.embed {
             index = embed_image(fd, disk, index)?
             mode = "full image including free space and slack"
         }
+        if action == "view" { index = view_document(index)? }
         save_text(job.output, index)?
         return "Saved ${index.len} bytes, $mode"
     }
