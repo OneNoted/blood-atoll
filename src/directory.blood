@@ -47,24 +47,34 @@ fn alias(raw: [u8]) -> str fails { Invalid } {
     name
 }
 
-fn check_dot(raw: [u8], parent: bool, id: u64) fails { Invalid } {
+fn record_cluster(raw: [u8], wide: bool) -> u64 {
+    let low = word(raw, 26)
+    if !wide { return low }
+    (word(raw, 20) & 4095) * 65536 + low
+}
+
+fn check_dot(raw: [u8], parent: bool, id: u64, wide: bool) fails { Invalid } {
     let end = if parent { 2u64 } else { 1u64 }
     for i: u64 in 0..11 {
         let required = if i < end { 46u8 } else { 32u8 }
         if raw[i] != required { fail Invalid { why: "missing directory dot entry" } }
     }
-    if raw[11] != 16 || word(raw, 26) != id || dword(raw, 28) != 0 {
+    if raw[11] != 16 || record_cluster(raw, wide) != id || dword(raw, 28) != 0 {
         fail Invalid { why: "broken directory dot link, expected cluster $id" }
     }
 }
 
 fn directory(raw: [u8], first: u64, parent: u64) -> Directory fails { Invalid } {
+    read_directory(raw, first, parent, false)?
+}
+
+fn read_directory(raw: [u8], first: u64, parent: u64, wide: bool) -> Directory fails { Invalid } {
     if raw.len % 32 != 0 { fail Invalid { why: "partial directory entry" } }
     let dir = Directory {}
     if first != 0 {
         if raw.len < 64 { fail Invalid { why: "short subdirectory" } }
-        check_dot(raw[0..32], false, first)?
-        check_dot(raw[32..64], true, parent)?
+        check_dot(raw[0..32], false, first, wide)?
+        check_dot(raw[32..64], true, parent, wide)?
         dir.next = 2
     }
     let pending: u64 = 0
@@ -84,7 +94,7 @@ fn directory(raw: [u8], first: u64, parent: u64) -> Directory fails { Invalid } 
             continue
         }
         if flags >= 64 { fail Invalid { why: "reserved attribute bits at slot $slot" } }
-        let id = word(record, 26)
+        let id = record_cluster(record, wide)
         let size = dword(record, 28)
         if (flags & 8) != 0 {
             if pending != 0 { fail Invalid { why: "long name before volume label" } }

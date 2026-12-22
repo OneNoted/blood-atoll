@@ -11,6 +11,13 @@ struct Span {
 
 fn owned_extents(d: Layout, book: Catalog) -> Map<u64, Span> fails { Invalid } {
     let owned: Map<u64, Span> = Map.new()
+    for extent in extents(d, book.root_chain, book.root_chain.ids.len() * unit(d)) {
+        let start = extent.physical / d.geo.sector
+        owned.insert(start, Span {
+            start, count: extent.clusters * d.geo.group, kind: "root",
+            logical: extent.logical, bytes: extent.bytes
+        })
+    }
     for i: u64 in 0..book.items.len() {
         let item = book.items[i]
         let size = item.entry.size

@@ -10,10 +10,10 @@ test "serial uses DOS hexadecimal display order with leading zeros" {
     assert !identity(bytes.view_of()).contains("TEST")
     bytes.set(38, 41u8)
     assert identity(bytes.view_of()).contains("Label    TEST")
-    assert label_notice(bytes.view_of(), "TEST") == ""
-    assert label_notice(bytes.view_of(), "TEST2").contains("disagrees")
+    assert label_warning(bytes.view_of(), "TEST", 38) == ""
+    assert label_warning(bytes.view_of(), "TEST2", 38).contains("disagrees")
     stamp(mut bytes, 43, "NO NAME    ")
-    assert label_notice(bytes.view_of(), "") == ""
+    assert label_warning(bytes.view_of(), "", 38) == ""
 }
 
 test "escape arbitrary OEM bytes and embedded line breaks" {

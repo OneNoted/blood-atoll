@@ -1,0 +1,39 @@
+namespace atoll
+
+test "interpret high words only on FAT32" {
+    let record = slot_record("BIN     DAT", 32, 0, 3, 10)
+    put_word(mut record, 20, 1)
+    let valid = try {
+        let classic = directory(record.view_of(), 0, 0)?
+        let wide = read_directory(record.view_of(), 0, 0, true)?
+        classic.entries[0].first == 3 && wide.entries[0].first == 65539
+    } catch { _ => false }
+    assert valid
+}
+
+test "FAT32 directory directly under root uses parent zero" {
+    let raw = dot_records(7, 0)
+    put_word(mut raw, 20, 1)
+    let ok = try { let _ = read_directory(raw.view_of(), 65543, 0, true)?; true } catch { _ => false }
+    assert ok
+    let bad = try { let _ = read_directory(raw.view_of(), 7, 0, true)?; false } catch { _ => true }
+    assert bad
+}
+
+test "follow a split FAT32 root when resolving a short record" {
+    let d = Layout { geo: Geometry { sectors: 44, reserved: 2, table: 1, root_slots: 0, root_id: 7 }, bits: 32, data: 4, root: 9, clusters: 40 }
+    let table = zeros(512)
+    put_dword(mut table, 28, 4)
+    put_dword(mut table, 16, 268435455)
+    let book = Catalog { root_chain: Chain { ids: [7, 4], runs: 2 } }
+    let item = metadata_book().items[0]
+    item.entry.slot = 17
+    let ok = try {
+        let spans = sector_map(d, table.view_of(), book)?
+        let row = containing(spans, 6)?
+        row.kind == "root" && row.logical == 512 && record_offset(d, book, item)? == 6 * 512 + 32 &&
+            sector_report(d, book, row, 6).contains("slots 16 through 31") &&
+            fragmentation(d, spans, book).worst == "/"
+    } catch { _ => false }
+    assert ok
+}

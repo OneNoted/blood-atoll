@@ -44,7 +44,6 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     let space = count_space(disk, bytes.view_of())?
     let advice = reserved_check(fd, disk, header.view_of(), space)?
     if action == "space" { return "${space_report(disk, space)}$advice" }
-    if disk.bits == 32 { fail Invalid { why: "FAT32 directory operations are unavailable" } }
     let book = catalog(fd, disk, bytes.view_of())?
     if action == "map" || action == "sector" { return map_report(disk, bytes.view_of(), book, job)? }
     if action == "fragment" { return fragment_report(disk, bytes.view_of(), book)? }
@@ -52,8 +51,14 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     if action == "inventory" { return inventory(disk, book) }
     if action == "stat" { return details(disk, book, locate(book, job.path)?)? }
     if space.dirty || space.error { fail Invalid { why: "unclean volume status, inspect with space" } }
-    if action == "check" { return "${summary(book)}${label_notice(header.view_of(), book.label)}" }
+    if action == "check" {
+        let start = if disk.bits == 32 { 66u64 } else { 38u64 }
+        return "${summary(book)}${label_warning(header.view_of(), book.label, start)}$advice"
+    }
     if action == "fit" { return fit_report(disk, bytes.view_of(), job.count)? }
+    if disk.bits == 32 && action != "get" && action != "extents" {
+        fail Invalid { why: "FAT32 volumes are read-only" }
+    }
     if action == "volume" { return volume_edit(fd, disk, header, job)? }
     if action == "set" { return set_metadata(fd, disk, book, job)? }
     if action == "move" { return relocate(fd, disk, bytes, book, job)? }

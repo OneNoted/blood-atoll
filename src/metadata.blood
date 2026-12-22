@@ -14,15 +14,21 @@ fn attributes(flags: u8) -> str {
 
 fn record_offset(d: Layout, book: Catalog, item: Item) -> u64 fails { Invalid } {
     let byte = item.entry.slot * 32
-    if item.parent == 0 { return d.root * d.geo.sector + byte }
+    if item.parent == 0 {
+        if d.bits != 32 { return d.root * d.geo.sector + byte }
+        return folder_offset(d, book.root_chain, byte)?
+    }
     for folder in book.items {
         if !folder.entry.directory || folder.entry.first != item.parent { continue }
-        let block = byte / unit(d)
-        if block >= folder.chain.ids.len() { fail Invalid { why: "entry outside parent folder" } }
-        let cluster = folder.chain.ids[block]
-        return cluster_sector(d, cluster) * d.geo.sector + byte % unit(d)
+        return folder_offset(d, folder.chain, byte)?
     }
     fail Invalid { why: "missing parent folder" }
+}
+
+fn folder_offset(d: Layout, chain: Chain, byte: u64) -> u64 fails { Invalid } {
+    let block = byte / unit(d)
+    if block >= chain.ids.len() { fail Invalid { why: "entry outside parent folder" } }
+    cluster_sector(d, chain.ids[block]) * d.geo.sector + byte % unit(d)
 }
 
 fn details(d: Layout, book: Catalog, item: Item) -> str fails { Invalid } {

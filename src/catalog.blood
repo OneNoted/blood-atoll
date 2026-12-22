@@ -10,6 +10,7 @@ struct Item {
 
 struct Catalog {
     label: str = "",
+    root_chain: Chain = Chain {},
     items: Vec<Item> = [],
     files: u64 = 0,
     dirs: u64 = 0,
@@ -71,8 +72,13 @@ fn verify_owners(d: Layout, fat: [u8], seen: Ownership) fails { Invalid } {
 fn catalog(fd: std.os.Fd, d: Layout, fat: [u8]) -> Catalog needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let book = Catalog {}
     let seen = Ownership {}
-    let root = read_exact(fd, d.root * d.geo.sector, d.geo.root_slots * 32)?
-    attach(mut book, mut seen, d, fat, Location {}, directory(root.view_of(), 0, 0)?)?
+    if d.bits == 32 {
+        book.root_chain = trace(d, fat, mut seen, d.geo.root_id)?
+        if book.root_chain.ids.len() * unit(d) > 2097152 { fail Invalid { why: "root directory exceeds 2 MiB" } }
+        if book.root_chain.runs > 1 { book.fragmented += 1 }
+    }
+    let root = folder_bytes(fd, d, book.root_chain)?
+    attach(mut book, mut seen, d, fat, Location {}, read_directory(root.view_of(), 0, 0, d.bits == 32)?)?
     let cursor: u64 = 0
     while cursor < book.items.len() {
         let item = book.items[cursor]
@@ -83,7 +89,7 @@ fn catalog(fd: std.os.Fd, d: Layout, fat: [u8]) -> Catalog needs { std.sys.Fs } 
         book.dir_budget -= size
         let buf = folder_bytes(fd, d, item.chain)?
         let folder = Location { path: item.path, depth: item.depth, first: item.entry.first }
-        let children = directory(buf.view_of(), folder.first, item.parent)?
+        let children = read_directory(buf.view_of(), folder.first, item.parent, d.bits == 32)?
         attach(mut book, mut seen, d, fat, folder, children)?
     }
     verify_owners(d, fat, seen)?

@@ -41,9 +41,9 @@ fn identity_at(header: [u8], at: u64) -> str {
     text
 }
 
-fn label_notice(header: [u8], root: str) -> str {
-    if header[38] != 41 { return "" }
-    let label = boot_label(header[43..54])
+fn label_warning(header: [u8], root: str, offset: u64) -> str {
+    if header[offset] != 41 { return "" }
+    let label = boot_label(header[offset + 5..offset + 16])
     if label == "NO NAME" { label = "" }
     if label == root { return "" }
     "\nWarning: boot label disagrees with root directory"

@@ -51,6 +51,8 @@ fn span_table(d: Layout, book: Catalog, spans: Vec<Span>, first: u64, count: u64
         text.push("\n${row.start}\t${row.start + row.count - 1}\t${row.count}\t${row.kind}")
         if row.kind == "file" || row.kind == "dir" {
             text.push("\t${row.logical}\t${row.bytes}\t${book.items[row.owner].path}")
+        } else if row.kind == "root" && d.bits == 32 {
+            text.push("\t${row.logical}\t${row.bytes}\t/")
         } else { text.push("\t-\t-\t-") }
         if text.len > 8388608 { fail Invalid { why: "map exceeds 8 MiB, use a smaller sector range" } }
     }

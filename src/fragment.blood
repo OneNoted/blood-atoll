@@ -30,6 +30,12 @@ fn note_hole(mut stats: Fragmentation, d: Layout, span: Span) {
 
 fn fragmentation(d: Layout, spans: Vec<Span>, book: Catalog) -> Fragmentation {
     let stats = Fragmentation {}
+    if book.root_chain.runs > 1 {
+        stats.broken_dirs = 1
+        stats.jumps = book.root_chain.runs - 1
+        stats.most = book.root_chain.runs
+        stats.worst = "/"
+    }
     for span in spans {
         if span.kind == "free" { note_hole(mut stats, d, span) }
         if span.kind == "file" { stats.slack += span.count * d.geo.sector - span.bytes }
