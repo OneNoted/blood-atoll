@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Atoll · Volume explorer</title>
+<style>@@ATOLL@@</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 42 36" aria-hidden="true">
+      <path d="M3 19 13 3h16l10 16-10 14H13zM10 19l7-10h8l7 10-7 8h-8z" fill="none" stroke="currentColor" stroke-width="2.5"/>
+      <path fill="currentColor" d="M16 19l5-7 5 7-5 5z"/>
+    </svg>
+    ATOLL
+  </div>
+  <span class="subtitle">Volume explorer</span>
+  <span class="mode" id="mode"></span>
+</header>
+<main>
+  <section class="summary" aria-label="Volume summary">
+    <div>
+      <h1 id="label"></h1>
+      <p class="identity" id="identity"></p>
+    </div>
+    <dl id="metrics"></dl>
+  </section>
+  <div class="layout">
+    <aside class="card">
+      <div class="row heading"><h2>Entries</h2><span class="count" id="count"></span></div>
+      <div class="search">
+        <label for="query" class="visually-hidden">Search path or alias</label>
+        <input id="query" type="search" autocapitalize="off" autocomplete="off" placeholder="Search path or alias">
+        <select id="filter" aria-label="Filter entries">
+          <option value="all">All</option>
+          <option value="split">Split</option>
+          <option value="hidden">Hidden</option>
+          <option value="readonly">Read-only</option>
+          <option value="empty">Empty</option>
+        </select>
+      </div>
+      <nav id="entries" aria-label="Volume paths"></nav>
+      <div class="row pages" id="pages">
+        <button id="older" aria-label="Previous file list page">←</button>
+        <span id="results"></span>
+        <button id="newer" aria-label="Next file list page">→</button>
+      </div>
+      <section class="geometry">
+        <h3>Volume layout</h3>
+        <dl id="geometry"></dl>
+      </section>
+    </aside>
+    <div class="workspace">
+      <section class="chart card" aria-label="Sector map">
+        <div class="row chart-head">
+          <h2>Sector map</h2>
+          <button id="browse">Browse entries</button>
+          <div class="row controls">
+            <label for="go">Go to</label>
+            <input id="go" type="number" step="1" min="0" aria-label="Go to sector">
+            <button id="back" aria-label="Previous block">←</button>
+            <button id="forward" aria-label="Next block">→</button>
+            <button id="out" aria-label="Zoom out">−</button>
+            <button id="in" aria-label="Zoom in">+</button>
+            <button id="fit">Fit</button>
+          </div>
+        </div>
+        <div class="row scale"><span id="range"></span><span id="resolution"></span></div>
+        <div id="grid" tabindex="0" role="group" aria-label="Sector cells. Use arrows to move and plus or minus to zoom."></div>
+        <div class="slider">
+          <label for="scrub" class="visually-hidden">Select a sector across the entire volume</label>
+          <input type="range" min="0" step="1" id="scrub">
+        </div>
+        <div class="legend" id="legend"></div>
+        <div class="selection" id="cursor" aria-live="polite"></div>
+      </section>
+      <section class="card inspect" aria-label="Inspection">
+        <div class="tabs" aria-label="Inspect selection">
+          <button data-tab="entry">Details</button>
+          <button data-tab="runs">Extents</button>
+          <button data-tab="hex">Sector bytes</button>
+          <span id="marker"></span>
+        </div>
+        <div id="panel"></div>
+      </section>
+    </div>
+  </div>
+  <footer>
+    <span>Use arrow keys on the map. Press + or − to zoom.</span>
+    <span id="footnote"></span>
+  </footer>
+</main>
+<script type="application/json" id="volume">@@ATOLL@@</script>
+<script>@@ATOLL@@</script>
+</body>
+</html>
