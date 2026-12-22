@@ -1,0 +1,19 @@
+namespace atoll
+
+test "candidate inventory is opt-in and accepts no extra arguments" {
+    let ok = try {
+        let plain = request(["volumes", "image"])?
+        let checked = request(["volumes", "image", "--check"])?
+        !plain.check_candidates && checked.check_candidates
+    } catch { _ => false }
+    assert ok
+    assert !request_ok(["volumes", "image", "--checks"])
+    assert !request_ok(["volumes", "image", "--check", "--check"])
+}
+
+test "FSInfo advisories remain a single status field" {
+    let check = VolumeCheck { disk: sample_disk(32, 80000), book: packing_example(), advice: "" }
+    assert volume_health(check) == "ready\t1\t1\t1025"
+    check.advice = "\nWarning: stale\nWarning: hint"
+    assert volume_health(check) == "ready with FSInfo advisory\t1\t1\t1025"
+}

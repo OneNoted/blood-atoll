@@ -39,7 +39,7 @@ fn edit_help() -> str {
 
 fn inspect_help() -> str {
     let text = "Inspect volumes\n"
-    text.push("  volumes IMAGE            locate FAT volumes and measure padding\n")
+    text.push("  volumes IMAGE [--check]  locate and optionally validate FAT volumes\n")
     text.push("  import IMAGE SLOT OUT    copy a checked volume, 0 raw or 1..4 MBR\n")
     text.push("  info IMAGE               inspect FAT12/16/32 geometry\n")
     text.push("  check IMAGE              verify ownership and directory links\n")

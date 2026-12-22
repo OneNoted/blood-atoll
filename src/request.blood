@@ -19,7 +19,8 @@ struct Request {
     boot_source: bool = false,
     repair_hints: bool = false,
     embed: bool = false,
-    includes: Vec<str> = []
+    includes: Vec<str> = [],
+    check_candidates: bool = false
 }
 
 fn request(args: Vec<str>) -> Request fails { Invalid } {
@@ -42,6 +43,10 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
     }
     if action == "boots" && args.len() <= 3 {
         if args.len() == 3 { job.offset = boot_address(args[2])? }
+        return job
+    }
+    if action == "volumes" && args.len() == 3 && args[2] == "--check" {
+        job.check_candidates = true
         return job
     }
     if (action == "audit" || action == "lost" || action == "volumes") && args.len() == 2 { return job }
