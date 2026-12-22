@@ -28,6 +28,8 @@ fn usage() -> str {
     text.push("  slice IMAGE FIRST COUNT OUT       save raw sectors\n")
     text.push("  audit IMAGE            examine each allocation table independently\n")
     text.push("  restore IMAGE OUT --fat=1|2  rebuild the other table from this copy\n")
+    text.push("  boots IMAGE [BYTE]     inspect candidate FAT32 boot records\n")
+    text.push("  restore IMAGE OUT --boot=BYTE  copy validated FAT32 boot record to its peer\n")
     text.push("  headers IMAGE          compare FAT32 boot and FSInfo copies\n")
     text.push("  regions IMAGE          show sector ranges as TSV\n")
     text.push("  info IMAGE   inspect FAT12/16/32 geometry\n  space IMAGE  verify tables and count allocated clusters\n  tree IMAGE   list paths, aliases and extents as TSV\n  check IMAGE  verify active chains and directory links\n  extents IMAGE /PATH  map logical offsets to disk sectors\n  get IMAGE /PATH OUT  copy a file to a new host file\n\nUse a regular unpartitioned image file up to 512 MiB.\n")

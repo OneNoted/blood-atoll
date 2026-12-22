@@ -31,6 +31,8 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     let length = regular(path, 536870912)?
     let fd = std.sys.Fs.open(path, .Read)?
     defer { let _ = try std.sys.Fs.close(move fd) }
+    if action == "boots" { return boot_report(fd, length, job.offset)? }
+    if action == "restore" && job.boot_source { return restore_boot(fd, length, job)? }
     let header = read_exact(fd, 0, 512)?
     let disk = boot(header.view_of(), length)?
     if action == "info" { return "${describe(disk)}\n${volume_identity(disk, header.view_of())}" }

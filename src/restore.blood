@@ -6,7 +6,10 @@ fn restore_options(args: Vec<str>, job: Request) -> Request fails { Invalid } {
     parsed.output = args[2]
     if args[3] == "--fat=1" { parsed.table_number = 1 }
     else if args[3] == "--fat=2" { parsed.table_number = 2 }
-    else { fail Invalid { why: "choose --fat=1 or --fat=2 after inspecting audit" } }
+    else if args[3].starts_with("--boot=") {
+        parsed.offset = boot_address(args[3][7..args[3].len])?
+        parsed.boot_source = true
+    } else { fail Invalid { why: "choose --fat=1, --fat=2 or --boot=BYTE" } }
     parsed
 }
 

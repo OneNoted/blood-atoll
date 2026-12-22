@@ -1,0 +1,71 @@
+namespace atoll
+
+fn boot_address(text: str) -> u64 fails { Invalid } {
+    let n = decimal(text)?
+    if n > 65534 * 4096 || n % 512 != 0 { fail Invalid { why: "expected a boot byte offset aligned to 512" } }
+    n
+}
+
+fn recovery_boot(bytes: [u8], length: u64, at: u64) -> Layout fails { Invalid } {
+    let d = boot(bytes, length)?
+    if d.bits != 32 || d.geo.backup == 0 { fail Invalid { why: "expected FAT32 with a backup boot record" } }
+    if at != 0 && at != d.geo.backup * d.geo.sector {
+        fail Invalid { why: "candidate does not identify this location as its backup" }
+    }
+    d
+}
+
+fn boot_positions(length: u64, extra: u64, declared: u64) -> Vec<u64> fails { Invalid } {
+    if length < 512 || extra > length - 512 { fail Invalid { why: "boot offset outside image" } }
+    let offsets: Vec<u64> = []
+    let seen: Map<u64, bool> = Map.new()
+    let candidates: Vec<u64> = [0, 3072, 6144, 12288, 24576, declared, extra]
+    for at in candidates {
+        if at <= length - 512 && !seen.contains_key(at) {
+            offsets.push(at)
+            seen.insert(at, true)
+        }
+    }
+    offsets
+}
+
+fn boot_report(fd: std.os.Fd, length: u64, extra: u64) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let first = read_exact(fd, 0, 512)?
+    let declared = try {
+        let d = recovery_boot(first.view_of(), length, 0)?
+        d.geo.backup * d.geo.sector
+    } catch { Invalid { why } => 0u64 }
+    let report = "FAT32 boot candidates (byte offsets)"
+    for at in boot_positions(length, extra, declared)? {
+        let bytes = read_exact(fd, at, 512)?
+        let line = try {
+            let d = recovery_boot(bytes.view_of(), length, at)?
+            let g = d.geo
+            let serial = image_serial(bytes.view_of(), d)
+            "sector size ${g.sector}, backup byte ${g.backup * g.sector}, root ${g.root_id}, serial $serial"
+        } catch { Invalid { why } => "rejected: $why" }
+        report.push("\n$at   $line")
+    }
+    report
+}
+
+fn restore_boot(fd: std.os.Fd, length: u64, job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let at = job.offset
+    if length < 512 || at > length - 512 { fail Invalid { why: "boot offset outside image" } }
+    let source = read_exact(fd, at, 512)?
+    let d = recovery_boot(source.view_of(), length, at)?
+    let target = if at == 0 { d.geo.backup * d.geo.sector } else { 0u64 }
+    let before = read_exact(fd, target, 512)?
+    if std.bytes.eq(source.view_of(), before.view_of()) { fail Invalid { why: "boot records already identical" } }
+    let bytes = tables(fd, d)?
+    let space = recovery_space(d, bytes.view_of())?
+    if d.geo.fsinfo != 0 {
+        let info = read_exact(fd, d.geo.fsinfo * d.geo.sector, 512)?
+        let _ = fsinfo_notice(d, info.view_of(), space)?
+    }
+    let book = catalog(fd, d, bytes.view_of())?
+    let changes = Changes {}
+    replace_bytes(mut changes, target, source)
+    write_copy(fd, length, fd, 0, changes, job.output)?
+    "Restored boot record at byte $target from byte $at\n${summary(book)}"
+}

@@ -15,7 +15,8 @@ struct Request {
     identity: IdentityChange = IdentityChange {},
     profile_args: Vec<str> = [],
     files_only: bool = false,
-    table_number: u64 = 0
+    table_number: u64 = 0,
+    boot_source: bool = false
 }
 
 fn request(args: Vec<str>) -> Request fails { Invalid } {
@@ -25,6 +26,10 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
     }
     let action = args[0]
     let job = Request { action, image: args[1] }
+    if action == "boots" && args.len() <= 3 {
+        if args.len() == 3 { job.offset = boot_address(args[2])? }
+        return job
+    }
     if action == "audit" && args.len() == 2 { return job }
     if action == "restore" { return restore_options(args, job)? }
     if action == "compare" {
