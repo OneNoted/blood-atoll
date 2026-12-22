@@ -1,0 +1,32 @@
+namespace atoll
+
+fn fsinfo_notice(d: Layout, bytes: [u8], space: Space) -> str fails { Invalid } {
+    if bytes.len < 512 || dword(bytes, 0) != 1096897106 || dword(bytes, 484) != 1631679090 ||
+        dword(bytes, 508) != 2857697280 {
+        fail Invalid { why: "invalid FSInfo signature" }
+    }
+    let count = dword(bytes, 488)
+    let hint = dword(bytes, 492)
+    let message = ""
+    if count != 4294967295 && count != space.free {
+        message.push("\nWarning: FSInfo claims $count free clusters, allocation table has ${space.free}")
+    }
+    if hint != 4294967295 && !in_range(d, hint) {
+        message.push("\nWarning: FSInfo next cluster $hint outside data area")
+    }
+    message
+}
+
+fn reserved_check(fd: std.os.Fd, d: Layout, header: [u8], space: Space) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if d.bits != 32 { return "" }
+    let g = d.geo
+    if g.backup != 0 {
+        let copy = read_exact(fd, g.backup * g.sector, 512)?
+        if !std.bytes.eq(copy.view_of(), header) {
+            fail Invalid { why: "backup boot record disagrees with primary at sector ${g.backup}" }
+        }
+    }
+    if g.fsinfo == 0 { return "" }
+    let info = read_exact(fd, g.fsinfo * g.sector, 512)?
+    fsinfo_notice(d, info.view_of(), space)?
+}

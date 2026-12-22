@@ -40,10 +40,11 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     if action == "info" { return "${describe(disk)}\n${volume_identity(disk, header.view_of())}" }
     if action == "regions" { return region_table(disk) }
     if action == "hex" || action == "slice" { return raw_command(fd, disk, job)? }
-    if disk.bits == 32 { fail Invalid { why: "FAT32 supports geometry and raw reads only" } }
     let bytes = tables(fd, disk)?
     let space = count_space(disk, bytes.view_of())?
-    if action == "space" { return space_report(disk, space) }
+    let advice = reserved_check(fd, disk, header.view_of(), space)?
+    if action == "space" { return "${space_report(disk, space)}$advice" }
+    if disk.bits == 32 { fail Invalid { why: "FAT32 directory operations are unavailable" } }
     let book = catalog(fd, disk, bytes.view_of())?
     if action == "map" || action == "sector" { return map_report(disk, bytes.view_of(), book, job)? }
     if action == "fragment" { return fragment_report(disk, bytes.view_of(), book)? }

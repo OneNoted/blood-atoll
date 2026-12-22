@@ -9,6 +9,7 @@ copy struct Space {
 }
 
 fn fat_entry(bytes: [u8], bits: u64, id: u64) -> u64 {
+    if bits == 32 { return dword(bytes, id * 4) & 268435455 }
     if bits == 16 { return word(bytes, id * 2) }
     let pair = word(bytes, id + id / 2)
     if id % 2 == 0 { return pair & 4095 }
@@ -16,6 +17,7 @@ fn fat_entry(bytes: [u8], bits: u64, id: u64) -> u64 {
 }
 
 fn reserved_start(bits: u64) -> u64 {
+    if bits == 32 { return 268435440 }
     if bits == 12 { return 4080 }
     65520
 }
@@ -38,6 +40,10 @@ fn count_space(d: Layout, bytes: [u8]) -> Space fails { Invalid } {
         space.dirty = (flags & 32768) == 0
         space.error = (flags & 16384) == 0
         flags = flags | 49152
+    } else if d.bits == 32 {
+        space.dirty = (flags & 134217728) == 0
+        space.error = (flags & 67108864) == 0
+        flags = flags | 201326592
     }
     if flags != reserved + 15 { fail Invalid { why: "invalid second reserved entry" } }
     for id: u64 in 2..d.clusters + 2 {
