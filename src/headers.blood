@@ -1,0 +1,52 @@
+namespace atoll
+
+fn boot_difference(main: [u8], backup: [u8]) -> str {
+    let count: u64 = 0
+    let first: u64 = 0
+    for i: u64 in 0..512 {
+        if main[i] == backup[i] { continue }
+        if count == 0 { first = i }
+        count += 1
+    }
+    if count == 0 { return "identical" }
+    "$count differing bytes, first at $first (${hex_byte(main[first])} vs ${hex_byte(backup[first])})"
+}
+
+fn hint_value(value: u64) -> str {
+    if value == 4294967295 { return "unknown" }
+    "$value"
+}
+
+fn hint_report(d: Layout, raw: [u8], space: Space) -> str {
+    let advice = try { fsinfo_notice(d, raw, space)? } catch { Invalid { why } => return why }
+    let count = hint_value(dword(raw, 488))
+    let next = hint_value(dword(raw, 492))
+    "free $count, search start $next$advice"
+}
+
+fn backup_info_sector(g: Geometry) -> u64 {
+    let index = g.backup + g.fsinfo
+    if g.backup == 0 || g.fsinfo == 0 || index >= g.reserved { return 0 }
+    index
+}
+
+fn headers(fd: std.os.Fd, d: Layout, boot: [u8], space: Space) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if d.bits != 32 { fail Invalid { why: "headers requires a FAT32 volume" } }
+    let g = d.geo
+    let text = "Primary boot  sector 0\nFAT count     ${space.free} free clusters"
+    if g.backup == 0 { text.push("\nBackup boot   absent") }
+    else {
+        let bytes = read_exact(fd, g.sector * g.backup, 512)?
+        text.push("\nBackup boot   sector ${g.backup}   ${boot_difference(boot, bytes.view_of())}")
+    }
+    if g.fsinfo == 0 { text.push("\nFSInfo        absent"); return text }
+    let info = read_exact(fd, g.sector * g.fsinfo, 512)?
+    text.push("\nFSInfo        sector ${g.fsinfo}   ${hint_report(d, info.view_of(), space)}")
+    let mirror = backup_info_sector(g)
+    if mirror == 0 { text.push("\nBackup hint   absent") }
+    else {
+        let copy = read_exact(fd, g.sector * mirror, 512)?
+        text.push("\nBackup hint   sector $mirror   ${hint_report(d, copy.view_of(), space)}")
+    }
+    text
+}

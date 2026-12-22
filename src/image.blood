@@ -42,6 +42,7 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     if action == "hex" || action == "slice" { return raw_command(fd, disk, job)? }
     let bytes = tables(fd, disk)?
     let space = count_space(disk, bytes.view_of())?
+    if action == "headers" { return headers(fd, disk, header.view_of(), space)? }
     let advice = reserved_check(fd, disk, header.view_of(), space)?
     if action == "space" { return "${space_report(disk, space)}$advice" }
     let book = catalog(fd, disk, bytes.view_of())?

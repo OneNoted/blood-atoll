@@ -1,0 +1,29 @@
+namespace atoll
+
+test "backup report counts boot differences and locates the first byte" {
+    let main = wide_header()
+    let backup = wide_header()
+    assert boot_difference(main.view_of(), backup.view_of()) == "identical"
+    backup.set(2, 1u8)
+    backup.set(510, 0u8)
+    assert boot_difference(main.view_of(), backup.view_of()) == "2 differing bytes, first at 2 (00 vs 01)"
+}
+
+test "FSInfo hint report distinguishes unknown, stale and damaged fields" {
+    let d = sample_disk(32, 80000)
+    let space = Space { free: 50000 }
+    let sample = info_sample(49999, 4294967295)
+    let row = hint_report(d, sample.view_of(), space)
+    assert row.contains("search start unknown") && row.contains("Warning")
+    sample.set(484, 10u8)
+    assert hint_report(d, sample.view_of(), space).contains("signature")
+}
+
+test "a suggested backup hint must stay in the reserved area" {
+    let g = Geometry { reserved: 32, fsinfo: 1, backup: 6 }
+    assert backup_info_sector(g) == 7
+    g.backup = 31
+    assert backup_info_sector(g) == 0
+    g.backup = 0
+    assert backup_info_sector(g) == 0
+}
