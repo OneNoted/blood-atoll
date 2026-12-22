@@ -37,3 +37,6 @@ run = "python3 tools/maps.py"
 
 [tasks.deploy]
 run = "python3 tools/deploy.py"
+
+[tasks.wide]
+run = "python3 tools/wide.py"
