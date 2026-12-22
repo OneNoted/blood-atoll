@@ -7,6 +7,7 @@ fn usage() -> str {
     text.push("  build MANIFEST OUT  write a deployment image\n")
     text.push("  verify MANIFEST IMAGE  compare every planned byte\n")
     text.push("  estimate IMAGE PROFILE [OPTIONS]  preview compact storage\n")
+    text.push("  repack IMAGE PROFILE OUT [OPTIONS]  rebuild contiguous files\n")
     text.push("  plan PROFILE [OPTIONS]  preview volume layout\n")
     text.push("  format PROFILE OUT [OPTIONS] [--label=NAME] [--id=HEX8]\n")
     text.push("  put IMAGE /PATH SOURCE OUT  add a new file to a copy\n")

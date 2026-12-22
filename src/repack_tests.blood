@@ -1,0 +1,44 @@
+namespace atoll
+
+test "repack copies only useful file bytes from a fragmented source" {
+    let book = packing_example()
+    let image = BuildImage { length: 65536 }
+    let ok = try {
+        packed_file(mut image, "source.img", sample_disk(12, 16), book.items[1], 2048, 2048)?
+        let order = order_patches(image.changes, image.length, 65536)?
+        let a = image.changes.patches[0]
+        let b = image.changes.patches[1]
+        order.len() == 2 && a.offset == 36 * 512 && a.count == 512 && a.start == 2048 &&
+            b.offset == 40 * 512 && b.count == 513 && b.start == 2560 && b.size == 513
+    } catch { _ => false }
+    assert ok
+}
+
+test "packed headers relocate serial fields and keep exact OEM labels" {
+    let boot = zeros(512)
+    boot.set(38, 41u8)
+    put_dword(mut boot, 39, 16909060)
+    let ok = try {
+        let label = std.text.to_bytes("BOAT       ")
+        label.set(0, 144u8)
+        let plan = fat32(34, FormatOptions {})?
+        let wide = packed_boot(boot.view_of(), sample_disk(12, 500), plan, label.view_of())?
+        let back = packed_boot(wide.view_of(), plan.disk, floppy(720)?, label.view_of())?
+        dword(wide.view_of(), 67) == 16909060 && wide.get(71) == 144 &&
+            dword(back.view_of(), 39) == 16909060 && back.get(43) == 144
+    } catch { _ => false }
+    assert ok
+}
+
+test "packed table boundaries stay distinct for adjacent FAT12 chains" {
+    let book = packing_example()
+    let d = sample_disk(12, 4)
+    let image = BuildImage { length: 1474560 }
+    let ok = try {
+        packed_metadata(mut image, book, d, pack_layout(book, d)?, zeros(512))?
+        let bytes = image.changes.patches[1].literal.view_of()
+        fat_entry(bytes, 12, 2) == 4095 && fat_entry(bytes, 12, 3) == 4 &&
+            fat_entry(bytes, 12, 4) == 5 && fat_entry(bytes, 12, 5) == 4095
+    } catch { _ => false }
+    assert ok
+}

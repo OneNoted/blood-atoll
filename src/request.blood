@@ -23,9 +23,12 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
     }
     let action = args[0]
     let job = Request { action, image: args[1] }
-    if action == "estimate" && args.len() >= 3 {
+    if action == "estimate" || action == "repack" {
+        let start = if action == "estimate" { 3u64 } else { 4u64 }
+        if args.len() < start { fail Invalid { why: usage() } }
+        if start == 4 { job.output = args[3] }
         job.profile_args = ["plan", args[2]]
-        for i: u64 in 3..args.len() { job.profile_args.push(args[i]) }
+        for i: u64 in start..args.len() { job.profile_args.push(args[i]) }
         return job
     }
     if action == "fit" && args.len() == 3 {

@@ -1,0 +1,75 @@
+namespace atoll
+
+fn packed_boot(header: [u8], source: Layout, target: Plan, label: [u8]) -> std.bytes.Bytes fails { Invalid } {
+    let at = if source.bits == 32 { 66u64 } else { 38u64 }
+    let serial: u64 = 0
+    if header[at] == 41 || header[at] == 40 { serial = dword(header, at + 1) }
+    let boot = boot_record(target, "NO NAME    ", serial)
+    if label.len == 0 { return boot }
+    if label.len != 11 { fail Invalid { why: "expected one volume label" } }
+    let start = if target.disk.bits == 32 { 71u64 } else { 43u64 }
+    splice(boot.view_of(), start, label)
+}
+
+fn link_packed(d: Layout, mut table: std.bytes.Bytes, run: PackedRun) {
+    for id: u64 in run.first..run.first + run.count {
+        let last = id + 1 == run.first + run.count
+        set_link(mut table, d.bits, id, if last { reserved_start(d.bits) + 15 } else { id + 1 })
+    }
+}
+
+fn packed_metadata(mut image: BuildImage, book: Catalog, d: Layout, pack: Packing, boot: std.bytes.Bytes) fails { Invalid } {
+    let table = initial_table(d)
+    let rest = zeros((d.geo.table - 1) * d.geo.sector)
+    table.push_bytes(rest.view_of())
+    replace_bytes(mut image.changes, 0, boot)
+    if d.bits == 32 {
+        let root = pack.runs.get(0u64) ?? fail Invalid { why: "missing FAT32 root placement" }
+        link_packed(d, mut table, root)
+        replace_bytes(mut image.changes, d.geo.backup * d.geo.sector, boot)
+        let next = if in_range(d, pack.next) { pack.next } else { 4294967295u64 }
+        add_summaries(mut image.changes, d, d.clusters + 2 - pack.next, next)
+    }
+    for item in book.items {
+        if item.entry.first == 0 { continue }
+        let run = pack.runs.get(item.entry.first) ?? fail Invalid { why: "missing placement for ${item.path}" }
+        link_packed(d, mut table, run)
+    }
+    patch_tables(mut image.changes, d, table)
+}
+
+fn packed_file(mut image: BuildImage, path: str, source: Layout, item: Item, start: u64, capacity: u64) fails { Invalid } {
+    let size = item.entry.size
+    if size > capacity { fail Invalid { why: "payload exceeds placement" } }
+    let written: u64 = 0
+    for run in extents(source, item.chain, size) {
+        let at = start + run.logical
+        image.sources.insert(at, path)
+        image.changes.patches.push(Patch { start: at, size: run.bytes, offset: run.physical, count: run.bytes })
+        written += run.bytes
+    }
+    if written != size { fail Invalid { why: "source chain too short" } }
+}
+
+fn repack(fd: std.os.Fd, header: [u8], source: Layout, book: Catalog, job: Request, plan: Plan, pack: Packing) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let d = plan.disk
+    let image = BuildImage { length: d.geo.sectors * d.geo.sector }
+    let root = packed_folder(fd, source, d, book.root_chain, pack, pack.root_bytes)?
+    let boot = packed_boot(header, source, plan, root.label.view_of())?
+    packed_metadata(mut image, book, d, pack, boot)?
+    if root.raw.len() != 0 { replace_bytes(mut image.changes, d.root * d.geo.sector, root.raw) }
+    for item in book.items {
+        if item.entry.first == 0 { continue }
+        let run = pack.runs.get(item.entry.first) ?? fail Invalid { why: "missing target for ${item.path}" }
+        let start = cluster_sector(d, run.first) * d.geo.sector
+        let capacity = run.count * unit(d)
+        if item.entry.directory {
+            let folder = packed_folder(fd, source, d, item.chain, pack, capacity)?
+            replace_bytes(mut image.changes, start, folder.raw)
+        } else {
+            packed_file(mut image, job.image, source, item, start, capacity)?
+        }
+    }
+    image.order = order_patches(image.changes, image.length, source.geo.sector * source.geo.sectors)?
+    deliver(job.output, image, d.geo.sector, false)?
+}

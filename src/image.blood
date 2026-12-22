@@ -57,9 +57,13 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
         return "${summary(book)}${label_warning(header.view_of(), book.label, start)}$advice"
     }
     if action == "fit" { return fit_report(disk, bytes.view_of(), job.count)? }
-    if action == "estimate" {
-        let target = profile(job.profile_args, 2)?.disk
-        return packing_report(book, target, pack_layout(book, target)?, space)
+    if action == "estimate" || action == "repack" {
+        let plan = profile(job.profile_args, 2)?
+        let pack = pack_layout(book, plan.disk)?
+        let report = packing_report(book, plan.disk, pack, space)
+        if action == "estimate" { return report }
+        let done = repack(fd, header.view_of(), disk, book, job, plan, pack)?
+        return "$report\n$done"
     }
     if action == "volume" { return volume_edit(fd, disk, header, bytes, book, job)? }
     if action == "set" { return set_metadata(fd, disk, book, job)? }
