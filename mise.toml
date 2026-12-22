@@ -22,3 +22,6 @@ run = "python3 tools/interop.py"
 
 [tasks.formats]
 run = "python3 tools/formats.py"
+
+[tasks.edits]
+run = "python3 tools/edits.py"
