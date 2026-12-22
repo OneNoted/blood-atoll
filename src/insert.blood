@@ -1,0 +1,68 @@
+namespace atoll
+
+struct Target {
+    parent: Chain,
+    name: str
+}
+
+fn target(book: Catalog, path: str) -> Target fails { Invalid } {
+    if path.len > 1024 || !path.starts_with("/") || path.ends_with("/") || path.contains("//") {
+        fail Invalid { why: "expected a non-root volume path" }
+    }
+    let at = path.len
+    while path[at - 1] != 47 { at -= 1 }
+    let name = path[at..path.len]
+    if at == 1 { return Target { parent: Chain {}, name } }
+    let folder = locate(book, path[0..at - 1])?
+    if !folder.entry.directory { fail Invalid { why: "parent is not a directory" } }
+    if folder.depth >= 32 { fail Invalid { why: "directory depth limit exceeded" } }
+    if (folder.entry.flags & 1) != 0 { fail Invalid { why: "read-only parent" } }
+    Target { parent: folder.chain, name }
+}
+
+fn add_entry(d: Layout, fat: std.bytes.Bytes, folder: Folder, name: ShortName, dir: bool, size: u64, budget: u64) -> Changes fails { Invalid } {
+    let table = fat
+    let parent = folder
+    let count = if dir { 1u64 } else { (size + unit(d) - 1) / unit(d) }
+    let chain = allocate(d, mut table, count)?
+    let first = first_id(chain)
+    let room = budget
+    let changes = Changes {}
+    let flags = if dir { 16u8 } else { 32u8 }
+    if dir {
+        if room < unit(d) { fail Invalid { why: "subdirectory storage limit exceeded" } }
+        room -= unit(d)
+        let raw = dot_records(first, first_id(parent.chain))
+        let start = cluster_sector(d, first) * d.geo.sector
+        changes.patches.push(Patch { start, size: unit(d), literal: raw })
+    } else {
+        patch_runs(mut changes, d, chain, size)
+    }
+    let row = new_record(name, flags, first, size)
+    insert_records(mut parent, d, mut table, room, row.view_of())?
+    patch_folder(mut changes, d, parent)
+    patch_tables(mut changes, d, table)
+    changes
+}
+
+fn install(fd: std.os.Fd, d: Layout, fat: std.bytes.Bytes, book: Catalog, job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if book.long_slots != 0 { fail Invalid { why: "editing requires a short-name volume" } }
+    if book.items.len() >= 8192 { fail Invalid { why: "entry limit reached" } }
+    if item_index(book, job.path) < book.items.len() { fail Invalid { why: "volume path already exists" } }
+    let dest = target(book, job.path)?
+    let name = short_name(dest.name)?
+    let raw = folder_bytes(fd, d, dest.parent)?
+    let folder = Folder { chain: dest.parent, raw }
+    let length = d.geo.sectors * d.geo.sector
+    if job.action == "mkdir" {
+        let changes = add_entry(d, fat, folder, name, true, 0, book.dir_budget)?
+        write_copy(fd, length, fd, 0, changes, job.output)?
+        return "Added directory"
+    }
+    let size = regular(job.source, length)?
+    let src = std.sys.Fs.open(job.source, .Read)?
+    defer { let _ = try std.sys.Fs.close(move src) }
+    let changes = add_entry(d, fat, folder, name, false, size, book.dir_budget)?
+    write_copy(fd, length, src, size, changes, job.output)?
+    "Added $size bytes"
+}

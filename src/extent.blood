@@ -7,12 +7,18 @@ copy struct Extent {
     bytes: u64
 }
 
-fn locate(book: Catalog, path: str) -> Item fails { Invalid } {
+fn item_index(book: Catalog, path: str) -> u64 {
     let key = path.to_ascii_uppercase()
-    for item in book.items {
-        if item.path.to_ascii_uppercase() == key { return item }
+    for i: u64 in 0..book.items.len() {
+        if book.items[i].path.to_ascii_uppercase() == key { return i }
     }
-    fail Invalid { why: "no such volume path" }
+    book.items.len()
+}
+
+fn locate(book: Catalog, path: str) -> Item fails { Invalid } {
+    let index = item_index(book, path)
+    if index == book.items.len() { fail Invalid { why: "no such volume path" } }
+    book.items[index]
 }
 
 fn extents(d: Layout, chain: Chain, length: u64) -> Vec<Extent> {

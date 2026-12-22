@@ -46,6 +46,9 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     if action == "tree" { return tree(book) }
     if space.dirty || space.error { fail Invalid { why: "unclean volume status, inspect with space" } }
     if action == "check" { return "${summary(book)}${label_notice(header.view_of(), book.label)}" }
+    if action == "put" || action == "mkdir" {
+        return install(fd, disk, bytes, book, job)?
+    }
     let item = locate(book, job.path)?
     let size = item.entry.size
     if item.entry.directory {
