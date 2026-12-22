@@ -37,5 +37,10 @@ fn inspect(action: str, path: str) -> str needs { std.sys.Fs } fails { Invalid, 
     let disk = boot(header.view_of(), length)?
     if action == "info" { return describe(disk) }
     let bytes = tables(fd, disk)?
-    space_report(disk, count_space(disk, bytes.view_of())?)
+    let space = count_space(disk, bytes.view_of())?
+    if action == "space" { return space_report(disk, space) }
+    let book = catalog(fd, disk, bytes.view_of())?
+    if action == "tree" { return tree(book) }
+    if space.dirty || space.error { fail Invalid { why: "unclean volume status, inspect with space" } }
+    summary(book)
 }

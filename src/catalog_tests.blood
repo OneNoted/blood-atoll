@@ -1,0 +1,37 @@
+namespace atoll
+
+fn mock_index(records: std.bytes.Bytes, depth: u64) -> str {
+    let fat = packed([240, 255, 255, 255, 255, 255, 247, 15, 0])
+    let d = sample_disk(12, 4)
+    let seen = Ownership {}
+    let book = Catalog {}
+    try {
+        let dir = directory(records.view_of(), 0, 0)?
+        attach(mut book, mut seen, d, fat.view_of(), Location { depth }, dir)?
+        verify_owners(d, fat.view_of(), seen)?
+        tree(book)
+    } catch { Invalid { why } => why }
+}
+
+test "detect lost allocations but allow marked bad clusters" {
+    let first = slot_record("FIRST   BIN", 32, 0, 2, 1)
+    assert mock_index(first, 0).contains("1 unreachable clusters, first at 3")
+    let second = slot_record("SECOND  BIN", 32, 0, 3, 5)
+    first.push_bytes(second.view_of())
+    assert mock_index(first, 0).contains("file\t5\t3\t1\t1\t/SECOND.BIN")
+    assert mock_index(first, 32).contains("deep")
+}
+
+test "identify the second owner of a shared chain" {
+    let first = slot_record("ONE        ", 32, 0, 3, 1)
+    let second = slot_record("TWO        ", 16, 0, 3, 0)
+    first.push_bytes(second.view_of())
+    assert mock_index(first, 0) == "/TWO: cross-link at cluster 3"
+}
+
+test "case presentation cannot disguise a duplicate alias" {
+    let first = slot_record("LOG     TXT", 32, 24, 2, 1)
+    let second = slot_record("LOG     TXT", 32, 0, 3, 1)
+    first.push_bytes(second.view_of())
+    assert mock_index(first, 0).contains("duplicate path /LOG.TXT")
+}

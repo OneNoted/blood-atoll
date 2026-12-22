@@ -1,7 +1,7 @@
 namespace atoll
 
 fn usage() -> str {
-    "Atoll | FAT image workshop\n  info IMAGE   inspect FAT12/16 geometry\n  space IMAGE  verify tables and count allocated clusters\n\nUse a regular unpartitioned image file up to 512 MiB."
+    "Atoll | FAT image workshop\n  info IMAGE   inspect FAT12/16 geometry\n  space IMAGE  verify tables and count allocated clusters\n  tree IMAGE   list short paths and extents as TSV\n  check IMAGE  verify active chains and directory links\n\nUse a regular unpartitioned image file up to 512 MiB."
 }
 
 fn dispatch() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Invalid, std.sys.IoError } {
@@ -11,7 +11,7 @@ fn dispatch() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Inv
         return 0u8
     }
     let path = std.sys.Env.arg(1) ?? ""
-    if (action != "info" && action != "space") || path == "" || std.sys.Env.arg(2) is std.Option.Some { .. } {
+    if (action != "info" && action != "space" && action != "tree" && action != "check") || path == "" || std.sys.Env.arg(2) is std.Option.Some { .. } {
         std.sys.Stdio.eprintln(usage())
         return 2u8
     }

@@ -1,0 +1,110 @@
+namespace atoll
+
+struct Item {
+    path: str,
+    depth: u64,
+    parent: u64,
+    entry: Entry,
+    chain: Chain
+}
+
+struct Catalog {
+    label: str = "",
+    items: Vec<Item> = [],
+    files: u64 = 0,
+    dirs: u64 = 0,
+    payload: u64 = 0,
+    fragmented: u64 = 0,
+    long_slots: u64 = 0
+}
+
+struct Location {
+    path: str = "",
+    depth: u64 = 0,
+    first: u64 = 0
+}
+
+fn attach(mut book: Catalog, mut seen: Ownership, d: Layout, fat: [u8], folder: Location, dir: Directory) fails { Invalid } {
+    if folder.first == 0 { book.label = dir.label.clone() }
+    book.long_slots += dir.long_slots
+    let names: Map<str, bool> = Map.new()
+    for entry in dir.entries {
+        if book.items.len() >= 8192 { fail Invalid { why: "more than 8192 entries" } }
+        let path = "${folder.path}/${entry.name}"
+        if folder.depth >= 32 || path.len > 1024 { fail Invalid { why: "path too deep or long" } }
+        let key = entry.name.to_ascii_uppercase()
+        if names.contains_key(key) { fail Invalid { why: "duplicate path $path" } }
+        names.insert(key, true)
+        let chain = try {
+            if entry.directory {
+                book.dirs += 1
+                trace(d, fat, mut seen, entry.first)?
+            } else {
+                book.files += 1
+                book.payload += entry.size
+                file_chain(d, fat, mut seen, entry.first, entry.size)?
+            }
+        } catch { Invalid { why } => fail Invalid { why: "$path: $why" } }
+        if chain.runs > 1 { book.fragmented += 1 }
+        book.items.push(Item { path, depth: folder.depth + 1, parent: folder.first, entry, chain })
+    }
+}
+
+fn verify_owners(d: Layout, fat: [u8], seen: Ownership) fails { Invalid } {
+    let bad = reserved_start(d.bits) + 7
+    let orphans: u64 = 0
+    let first: u64 = 0
+    for id: u64 in 2..d.clusters + 2 {
+        let next = fat_entry(fat, d.bits, id)
+        if next == 0 || next == bad || seen.owners.contains_key(id) { continue }
+        if orphans == 0 { first = id }
+        orphans += 1
+    }
+    if orphans != 0 { fail Invalid { why: "$orphans unreachable clusters, first at $first" } }
+}
+
+fn catalog(fd: std.os.Fd, d: Layout, fat: [u8]) -> Catalog needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let book = Catalog {}
+    let seen = Ownership {}
+    let root = read_exact(fd, d.root * d.geo.sector, d.geo.root_slots * 32)?
+    attach(mut book, mut seen, d, fat, Location {}, directory(root.view_of(), 0, 0)?)?
+    let cursor: u64 = 0
+    let budget: u64 = 8388608
+    while cursor < book.items.len() {
+        let item = book.items[cursor]
+        cursor += 1
+        if !item.entry.directory { continue }
+        let size = item.chain.ids.len() * unit(d)
+        if size > 2097152 || size > budget { fail Invalid { why: "subdirectory storage limit exceeded" } }
+        budget -= size
+        let buf = std.bytes.Bytes.with_capacity(size)
+        for id in item.chain.ids {
+            let start = cluster_sector(d, id) * d.geo.sector
+            let part = read_exact(fd, start, unit(d))?
+            buf.push_bytes(part.view_of())
+        }
+        let folder = Location { path: item.path, depth: item.depth, first: item.entry.first }
+        let children = directory(buf.view_of(), folder.first, item.parent)?
+        attach(mut book, mut seen, d, fat, folder, children)?
+    }
+    verify_owners(d, fat, seen)?
+    book
+}
+
+fn tree(book: Catalog) -> str {
+    let text = "kind\tbytes\tstart\tclusters\truns\tpath"
+    for item in book.items {
+        let e = item.entry
+        let kind = if e.directory { "dir" } else { "file" }
+        text.push("\n$kind\t${e.size}\t${e.first}\t${item.chain.ids.len()}\t${item.chain.runs}\t${item.path}")
+    }
+    text
+}
+
+fn summary(book: Catalog) -> str {
+    let out = "Allocation consistent"
+    if book.label != "" { out.push("   ${book.label}") }
+    out.push("\n${book.files} files, ${book.dirs} directories, ${book.payload} payload bytes")
+    out.push("\n${book.fragmented} fragmented chains, ${book.long_slots} unchecked long-name slots")
+    out
+}
