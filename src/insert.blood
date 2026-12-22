@@ -55,7 +55,7 @@ fn install(fd: std.os.Fd, d: Layout, fat: std.bytes.Bytes, book: Catalog, job: R
     let length = d.geo.sectors * d.geo.sector
     if job.source == "" {
         let changes = plan_edit(d, fat, folder, dest.name, book, job, 0)?
-        write_copy(fd, length, fd, 0, changes, job.output)?
+        write_edit(fd, d, fd, 0, changes, job.output)?
         if job.action == "remove" { return "Removed entry" }
         return "Added directory"
     }
@@ -63,6 +63,6 @@ fn install(fd: std.os.Fd, d: Layout, fat: std.bytes.Bytes, book: Catalog, job: R
     let src = std.sys.Fs.open(job.source, .Read)?
     defer { let _ = try std.sys.Fs.close(move src) }
     let changes = plan_edit(d, fat, folder, dest.name, book, job, size)?
-    write_copy(fd, length, src, size, changes, job.output)?
+    write_edit(fd, d, src, size, changes, job.output)?
     "Wrote $size bytes"
 }

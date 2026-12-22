@@ -1,0 +1,33 @@
+namespace atoll
+
+test "recompute free count and next available cluster from a planned wide table" {
+    let d = sample_disk(32, 4)
+    let data = zeros(24)
+    set_link(mut data, 32, 2, 268435455)
+    set_link(mut data, 32, 3, 268435447)
+    data.set(19, 192u8)
+    let changes = Changes {}
+    patch_tables(mut changes, d, data)
+    let hints = try { planned_hints(d, changes)? } catch { _ => Hints {} }
+    assert hints.free == 2 && hints.next == 4
+    set_link(mut data, 32, 4, 5)
+    set_link(mut data, 32, 5, 268435455)
+    let full = try { table_hints(d, data.view_of())? } catch { _ => Hints { next: 0 } }
+    assert full.free == 0 && full.next == 4294967295
+}
+
+test "counter edits touch only the eight assigned bytes per valid sector" {
+    let edits = Changes {}
+    let g = Geometry { reserved: 32, fsinfo: 1, backup: 6, sector: 4096 }
+    update_counts(mut edits, g, Hints { free: 50000, next: 65536 }, true)
+    assert edits.patches.len() == 2
+    assert edits.patches[0].start == 4096 + 488 && edits.patches[0].size == 8
+    assert edits.patches[1].start == 7 * 4096 + 488 && edits.patches[1].size == 8
+    assert dword(edits.patches[1].literal.view_of(), 4) == 65536
+    let partial = Changes {}
+    update_counts(mut partial, g, Hints {}, false)
+    assert partial.patches.len() == 1
+    g.fsinfo = 0
+    update_counts(mut partial, g, Hints {}, true)
+    assert partial.patches.len() == 1
+}
