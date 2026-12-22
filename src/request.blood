@@ -24,6 +24,7 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
     }
     let action = args[0]
     let job = Request { action, image: args[1] }
+    if action == "audit" && args.len() == 2 { return job }
     if action == "compare" {
         if args.len() != 3 && (args.len() != 4 || args[3] != "--files") { fail Invalid { why: usage() } }
         job.source = args[2]

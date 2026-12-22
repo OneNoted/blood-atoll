@@ -15,13 +15,9 @@ fn read_exact(fd: std.os.Fd, offset: u64, size: u64) -> std.bytes.Bytes needs { 
 }
 
 fn tables(fd: std.os.Fd, d: Layout) -> std.bytes.Bytes needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    let g = d.geo
-    let size = g.table * g.sector
-    let start = g.reserved * g.sector
-    if size > 1048576 { fail Invalid { why: "allocation table exceeds 1 MiB" } }
-    let bytes = read_exact(fd, start, size)?
-    if g.copies == 2 {
-        let mirror = read_exact(fd, start + size, size)?
+    let bytes = table_copy(fd, d, 1)?
+    if d.geo.copies == 2 {
+        let mirror = table_copy(fd, d, 2)?
         if !std.bytes.eq(bytes.view_of(), mirror.view_of()) {
             fail Invalid { why: "allocation tables disagree" }
         }
@@ -40,6 +36,7 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     if action == "info" { return "${describe(disk)}\n${volume_identity(disk, header.view_of())}" }
     if action == "regions" { return region_table(disk) }
     if action == "hex" || action == "slice" { return raw_command(fd, disk, job)? }
+    if action == "audit" { return audit(fd, disk, header.view_of())? }
     let bytes = tables(fd, disk)?
     let space = count_space(disk, bytes.view_of())?
     if action == "headers" { return headers(fd, disk, header.view_of(), space)? }

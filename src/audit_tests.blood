@@ -1,0 +1,29 @@
+namespace atoll
+
+test "packed neighbors can disagree twice inside a single byte" {
+    let left = packed([240, 255, 255, 0, 0, 0])
+    let right = packed([240, 255, 255, 0, 50, 0])
+    let drift = try { mirror_drift(sample_disk(12, 2), left.view_of(), right.view_of())? } catch { _ => Drift {} }
+    assert drift.bytes == 1 && drift.first == 4 && drift.entries == 2
+    assert drift.details.contains("entry 2 at table byte 3   0 vs 512")
+    assert drift.details.contains("entry 3 at table byte 4   0 vs 3")
+}
+
+test "top bits and unused tail bytes do not imply logical drift" {
+    let a = zeros(24)
+    let b = zeros(24)
+    b.set(11, 240u8)
+    b.set(23, 1u8)
+    let drift = try { mirror_drift(sample_disk(32, 3), a.view_of(), b.view_of())? } catch { _ => Drift {} }
+    assert drift.bytes == 2 && drift.entries == 0 && drift.details == ""
+}
+
+test "audit bounds output and rejects nonexistent copies" {
+    let a = zeros(1000)
+    let b = std.text.to_bytes(std.text.repeat("A", 1000))
+    let d = sample_disk(16, 498)
+    let drift = try { mirror_drift(d, a.view_of(), b.view_of())? } catch { _ => Drift {} }
+    assert drift.entries == 500 && drift.details.contains("488 more") && drift.details.len < 1024
+    let rejected = try { let _ = table_sector(d, 3)?; false } catch { _ => true }
+    assert rejected
+}
