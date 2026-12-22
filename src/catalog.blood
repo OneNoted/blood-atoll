@@ -62,7 +62,7 @@ fn verify_owners(d: Layout, fat: [u8], seen: Ownership) fails { Invalid } {
     let first: u64 = 0
     for id: u64 in 2..d.clusters + 2 {
         let next = fat_entry(fat, d.bits, id)
-        if next == 0 || next == bad || seen.owners.contains_key(id) { continue }
+        if next == 0 || next == bad || owner_of(seen, id) != 0 { continue }
         if orphans == 0 { first = id }
         orphans += 1
     }

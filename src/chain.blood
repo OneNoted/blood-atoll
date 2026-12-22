@@ -6,8 +6,21 @@ struct Chain {
 }
 
 struct Ownership {
-    owners: Map<u64, u64> = Map.new(),
+    owners: Vec<std.bytes.Bytes> = [],
     serial: u64 = 0
+}
+
+fn owner_of(seen: Ownership, id: u64) -> u64 {
+    let page = id / 512
+    if page >= seen.owners.len() || seen.owners[page].len() == 0 { return 0 }
+    word(seen.owners[page].view_of(), id % 512 * 2)
+}
+
+fn mark_owner(mut seen: Ownership, id: u64) {
+    let page = id / 512
+    while seen.owners.len() <= page { seen.owners.push(std.bytes.Bytes.new()) }
+    if seen.owners[page].len() == 0 { seen.owners[page] = zeros(1024) }
+    put_word(mut seen.owners[page], id % 512 * 2, seen.serial)
 }
 
 fn unit(d: Layout) -> u64 {
@@ -28,13 +41,14 @@ fn trace(d: Layout, bytes: [u8], mut seen: Ownership, first: u64) -> Chain fails
     let path = Chain {}
     let id = first
     let reserved = reserved_start(d.bits)
+    if seen.serial == 65535 { fail Invalid { why: "too many chains" } }
     seen.serial += 1
     while true {
         if !in_range(d, id) { fail Invalid { why: "cluster $id outside data area" } }
-        let prior = seen.owners.get(id) ?? 0u64
+        let prior = owner_of(seen, id)
         if prior == seen.serial { fail Invalid { why: "cycle at cluster $id" } }
         if prior != 0 { fail Invalid { why: "cross-link at cluster $id" } }
-        seen.owners.insert(id, seen.serial)
+        mark_owner(mut seen, id)
         append_cluster(mut path, id)
         let next = fat_entry(bytes, d.bits, id)
         if next >= reserved + 8 { break }
