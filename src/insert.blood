@@ -2,7 +2,9 @@ namespace atoll
 
 struct Target {
     parent: Chain,
-    name: str
+    name: str,
+    folder_path: str = "",
+    depth: u64 = 0
 }
 
 fn target(book: Catalog, path: str) -> Target fails { Invalid } {
@@ -18,7 +20,7 @@ fn target(book: Catalog, path: str) -> Target fails { Invalid } {
     if folder.path.len + name.len + 1 > 1024 { fail Invalid { why: "canonical path too long" } }
     if folder.depth >= 32 { fail Invalid { why: "directory depth limit exceeded" } }
     if (folder.entry.flags & 1) != 0 { fail Invalid { why: "read-only parent" } }
-    Target { parent: folder.chain, name }
+    Target { parent: folder.chain, name, folder_path: folder.path, depth: folder.depth }
 }
 
 fn add_entry(d: Layout, fat: std.bytes.Bytes, folder: Folder, name: ShortName, dir: bool, size: u64, budget: u64) -> Changes fails { Invalid } {

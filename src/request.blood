@@ -5,7 +5,8 @@ struct Request {
     image: str,
     path: str = "",
     output: str = "",
-    source: str = ""
+    source: str = "",
+    destination: str = ""
 }
 
 fn request(args: Vec<str>) -> Request fails { Invalid } {
@@ -17,6 +18,15 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
     let job = Request { action, image: args[1] }
     if action == "regions" || action == "info" || action == "space" || action == "tree" || action == "check" {
         if args.len() != 2 { fail Invalid { why: usage() } }
+        return job
+    }
+    if action == "move" && args.len() == 5 {
+        job.path = args[2]
+        job.destination = args[3]
+        if !job.path.starts_with("/") || !job.destination.starts_with("/") {
+            fail Invalid { why: "expected absolute volume paths" }
+        }
+        job.output = args[4]
         return job
     }
     let output = action == "get" || action == "mkdir" || action == "remove"

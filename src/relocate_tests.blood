@@ -1,0 +1,43 @@
+namespace atoll
+
+test "renaming keeps dates, attributes and allocation fields" {
+    let valid = try {
+        let old = slot_record("FILE    DAT", 38, 24, 21, 100)
+        put_dword(mut old, 22, 234567)
+        let name = choose_name(Catalog {}, 0, "Session recording.bin")?
+        let raw = renamed_record(old.view_of(), 0, name)?
+        let dir = directory(raw.view_of(), 0, 0)?
+        let entry = dir.entries[0]
+        let suffix = raw.view_of()
+        entry.name == name.display && entry.flags == 38 && entry.first == 21 && entry.size == 100 &&
+            dword(suffix, entry.slot * 32 + 22) == 234567
+    } catch { _ => false }
+    assert valid
+}
+
+fn moving_folder(dest: Target) -> str {
+    let book = Catalog {}
+    let e = Entry { name: "test", short: "test", long_count: 0, first: 2, directory: true, flags: 16, slot: 1, size: 0 }
+    let main = Item { path: "/test", parent: 0, depth: 1, chain: Chain { ids: [2] }, entry: e }
+    book.items.push(main)
+    book.items.push(Item { path: "/test/test", parent: 2, depth: 2, chain: Chain { ids: [3] }, entry: e })
+    try { check_destination(book, main, dest)?; "" } catch { Invalid { why } => why }
+}
+
+test "reject moves under a descendant and account for full subtree depth" {
+    let dest = Target { parent: Chain { ids: [3] }, name: "branch", folder_path: "/test/test", depth: 2 }
+    assert moving_folder(dest).contains("subtree")
+    dest.folder_path = "/sibling"
+    assert moving_folder(dest) == ""
+    dest.depth = 31
+    assert moving_folder(dest).contains("descendant")
+    dest.depth = 4
+    dest.folder_path = std.text.repeat("A", 1015)
+    assert moving_folder(dest).contains("descendant")
+}
+
+test "move requires two volume paths and one new host image path" {
+    assert request_ok(["move", "src", "/folder", "/new", "out"])
+    assert !request_ok(["move", "src", "/folder", "new", "out"])
+    assert !request_ok(["move", "src", "/folder", "/new"])
+}

@@ -46,6 +46,7 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     if action == "tree" { return tree(book) }
     if space.dirty || space.error { fail Invalid { why: "unclean volume status, inspect with space" } }
     if action == "check" { return "${summary(book)}${label_notice(header.view_of(), book.label)}" }
+    if action == "move" { return relocate(fd, disk, bytes, book, job)? }
     if action == "put" || action == "mkdir" || action == "remove" || action == "replace" {
         return install(fd, disk, bytes, book, job)?
     }
