@@ -1,0 +1,27 @@
+namespace atoll
+
+test "restore requires one unambiguous source" {
+    assert !request_ok(["restore", "in.img", "out.img"])
+    assert !request_ok(["restore", "in.img", "out.img", "--fat=0"])
+    assert !request_ok(["restore", "in.img", "out.img", "--fat=01"])
+    assert !request_ok(["restore", "in.img", "out.img", "--fat=1", "--fat=2"])
+    let ok = try {
+        let job = request(["restore", "in.img", "out.img", "--fat=2"])?
+        job.table_number == 2 && job.output == "out.img"
+    } catch { _ => false }
+    assert ok
+}
+
+test "restoration refuses dirty and recorded I/O error flags even with valid successors" {
+    let d = sample_disk(16, 5)
+    let fat = initial_table(d)
+    let ok = try {
+        let _ = recovery_space(d, fat.view_of())?
+        put_word(mut fat, 2, 32767)
+        let dirty = try { let _ = recovery_space(d, fat.view_of())?; false } catch { _ => true }
+        put_word(mut fat, 2, 49151)
+        let error = try { let _ = recovery_space(d, fat.view_of())?; false } catch { _ => true }
+        dirty && error
+    } catch { _ => false }
+    assert ok
+}

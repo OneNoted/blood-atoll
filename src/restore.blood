@@ -1,0 +1,33 @@
+namespace atoll
+
+fn restore_options(args: Vec<str>, job: Request) -> Request fails { Invalid } {
+    if args.len() != 4 { fail Invalid { why: usage() } }
+    let parsed = job
+    parsed.output = args[2]
+    if args[3] == "--fat=1" { parsed.table_number = 1 }
+    else if args[3] == "--fat=2" { parsed.table_number = 2 }
+    else { fail Invalid { why: "choose --fat=1 or --fat=2 after inspecting audit" } }
+    parsed
+}
+
+fn recovery_space(d: Layout, bytes: [u8]) -> Space fails { Invalid } {
+    let space = count_space(d, bytes)?
+    if space.dirty || space.error { fail Invalid { why: "cannot restore from an unclean allocation table" } }
+    space
+}
+
+fn restore_table(fd: std.os.Fd, d: Layout, header: [u8], job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    if d.geo.copies != 2 { fail Invalid { why: "volume has only one allocation table" } }
+    let trusted = table_copy(fd, d, job.table_number)?
+    let space = recovery_space(d, trusted.view_of())?
+    let other = 3 - job.table_number
+    let original = table_copy(fd, d, other)?
+    let drift = mirror_drift(d, trusted.view_of(), original.view_of())?
+    if drift.bytes == 0 { fail Invalid { why: "allocation tables already identical" } }
+    let _ = reserved_check(fd, d, header, space)?
+    let book = catalog(fd, d, trusted.view_of())?
+    let changes = Changes {}
+    patch_tables(mut changes, d, trusted)
+    write_edit(fd, d, fd, 0, changes, job.output)?
+    "Restored table $other from table ${job.table_number}, ${drift.bytes} differing bytes\n${summary(book)}"
+}
