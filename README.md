@@ -24,6 +24,15 @@ mise run run -- sector buoy.img 64
 
 The [deployment manifest](examples/buoy/buoy.atoll) puts a startup record at sector 64 and reserves two bad clusters. The [deployment guide](docs/releases/v0.7.0.md) covers tab-separated fields, source restrictions and placement rules.
 
+To read the pinned startup frame using the [C99 example](examples/buoy/reader.c), export the index and compile it alongside the reader. See the [firmware guide](docs/releases/v0.9.0.md) for the sector callback and memory limits.
+
+```sh
+mise run run -- firmware examples/buoy/buoy.atoll station.h
+cc -std=c99 -I. examples/buoy/reader.c -o buoy-reader
+./buoy-reader <buoy.img >start.txt
+cmp examples/buoy/frame.txt start.txt
+```
+
 ## Make a blank image
 
 ```sh
@@ -33,7 +42,7 @@ mise run run -- format fat16:32 board.img --cluster=2048 --align=16 --slots=1024
 mise run run -- regions board.img
 ```
 
-For FAT32 inspection, formatting and extraction, see the [FAT32 guide](docs/releases/v0.8.0.md). Use `fat32:MIB` with 34 through 512 MiB. FAT32 images currently support read operations and creation only.
+For FAT32 inspection, formatting and extraction, see the [FAT32 guide](docs/releases/v0.8.0.md). Use `fat32:MIB` with 34 through 512 MiB. All three families support edits, manifests and firmware indexes.
 
 Choose `floppy:KIB` with 360, 720, 1200, 1440 or 2880 KiB, or `fat16:MIB` with 4 through 512 MiB. The [format guide](docs/releases/v0.2.0.md) covers alignment, clusters and table sizing. All profiles create nonbootable files with deterministic contents.
 
@@ -116,6 +125,6 @@ The checker verifies allocation, directory links and VFAT name sequences. It ski
 
 Run `mise run maps` for a Python cross-check of every sector, including bad clusters and slack.
 
-With `mkfs.fat`, `fsck.fat`, `mdir`, `mattrib`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets. Run `mise run formats` for the reverse direction, including eight fresh images populated by mtools. Run `mise run edits` for full-volume replacement and fragmented subdirectory checks. Run `mise run names` with a UTF-8 locale for multilingual directory moves and VFAT encoding checks. Run `mise run metadata` for directory attributes, labels and timestamps. Run `mise run deploy` for deterministic builds, a fragmented FAT16 payload and seven deliberate byte mismatches. Run `mise run wide` for FAT32 inspection and formatting.
+With `mkfs.fat`, `fsck.fat`, `mdir`, `mattrib`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets. Run `mise run formats` for the reverse direction, including eight fresh images populated by mtools. Run `mise run edits` for full-volume replacement and fragmented subdirectory checks. Run `mise run names` with a UTF-8 locale for multilingual directory moves and VFAT encoding checks. Run `mise run metadata` for directory attributes, labels and timestamps. Run `mise run deploy` for deterministic builds, a fragmented FAT16 payload and seven deliberate byte mismatches. Run `mise run wide` for FAT32 inspection and formatting, and `mise run wide-edits` for FAT32 changes and pinned deployments. With a C99 compiler, `mise run firmware` compiles and exercises a sector reader against built images.
 
 [Release notes](docs/releases/)
