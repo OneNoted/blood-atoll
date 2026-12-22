@@ -34,8 +34,12 @@ fn attach(mut book: Catalog, mut seen: Ownership, d: Layout, fat: [u8], folder: 
         let path = "${folder.path}/${entry.name}"
         if folder.depth >= 32 || path.len > 1024 { fail Invalid { why: "path too deep or long" } }
         let key = entry.name.to_uppercase()
-        if names.contains_key(key) { fail Invalid { why: "duplicate path $path" } }
+        let alternate = entry.short.to_uppercase()
+        if names.contains_key(key) || names.contains_key(alternate) {
+            fail Invalid { why: "duplicate path $path" }
+        }
         names.insert(key, true)
+        names.insert(alternate, true)
         let chain = try {
             if entry.directory {
                 book.dirs += 1
@@ -87,11 +91,11 @@ fn catalog(fd: std.os.Fd, d: Layout, fat: [u8]) -> Catalog needs { std.sys.Fs } 
 }
 
 fn tree(book: Catalog) -> str {
-    let text = "kind\tbytes\tstart\tclusters\truns\tpath"
+    let text = "kind\tbytes\tstart\tclusters\truns\tpath\talias"
     for item in book.items {
         let e = item.entry
         let kind = if e.directory { "dir" } else { "file" }
-        text.push("\n$kind\t${e.size}\t${e.first}\t${item.chain.ids.len()}\t${item.chain.runs}\t${item.path}")
+        text.push("\n$kind\t${e.size}\t${e.first}\t${item.chain.ids.len()}\t${item.chain.runs}\t${item.path}\t${e.short}")
     }
     text
 }
@@ -100,6 +104,6 @@ fn summary(book: Catalog) -> str {
     let out = "Allocation consistent"
     if book.label != "" { out.push("   ${book.label}") }
     out.push("\n${book.files} files, ${book.dirs} directories, ${book.payload} payload bytes")
-    out.push("\n${book.fragmented} fragmented chains, ${book.long_slots} unchecked long-name slots")
+    out.push("\n${book.fragmented} fragmented chains, ${book.long_slots} validated long-name slots")
     out
 }

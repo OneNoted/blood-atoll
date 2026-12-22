@@ -8,11 +8,27 @@ copy struct Extent {
 }
 
 fn item_index(book: Catalog, path: str) -> u64 {
-    let key = path.to_uppercase()
-    for i: u64 in 0..book.items.len() {
-        if book.items[i].path.to_uppercase() == key { return i }
+    let missing = book.items.len()
+    if !path.starts_with("/") || path.len > 1024 { return missing }
+    let parts = path.split("/")
+    if parts.len() > 33 { return missing }
+    let parent: u64 = 0
+    for p: u64 in 1..parts.len() {
+        let key = parts[p].to_uppercase()
+        let found = missing
+        for i: u64 in 0..book.items.len() {
+            let item = book.items[i]
+            if item.parent != parent { continue }
+            if item.entry.name.to_uppercase() == key || item.entry.short.to_uppercase() == key {
+                found = i
+                break
+            }
+        }
+        if found == missing || p + 1 == parts.len() { return found }
+        if !book.items[found].entry.directory { return missing }
+        parent = book.items[found].entry.first
     }
-    book.items.len()
+    missing
 }
 
 fn locate(book: Catalog, path: str) -> Item fails { Invalid } {

@@ -20,8 +20,8 @@ test "active short names preserve slot numbers and mixed NT casing" {
     let raw = slot_record("WORK BENCH ", 8, 0, 0, 0)
     raw.push_byte(229)
     raw.push_str(std.text.repeat("A", 31))
-    let lfn = slot_record("x          ", 15, 0, 0, 0)
     let target = slot_record("DOC     TXT", 32, 16, 5, 120)
+    let lfn = try { encode_long("Document.txt", target.view_of())? } catch { _ => zeros(0) }
     raw.push_bytes(lfn.view_of())
     raw.push_bytes(target.view_of())
     raw.push_byte(0)
@@ -30,7 +30,7 @@ test "active short names preserve slot numbers and mixed NT casing" {
     assert d.label == "WORK BENCH" && d.entries.len() == 1
     assert d.long_slots == 1 && d.next == 4
     let e = d.entries[0]
-    assert e.name == "DOC.txt" && e.slot == 3 && e.size == 120 && e.first == 5
+    assert e.name == "Document.txt" && e.short == "DOC.txt" && e.slot == 3 && e.size == 120 && e.first == 5
 }
 
 test "verify both dot links before parsing children" {

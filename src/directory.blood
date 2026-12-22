@@ -2,6 +2,8 @@ namespace atoll
 
 struct Entry {
     name: str,
+    short: str,
+    long_count: u64,
     slot: u64,
     flags: u8,
     first: u64,
@@ -63,18 +65,27 @@ fn directory(raw: [u8], first: u64, parent: u64) -> Directory fails { Invalid } 
         check_dot(raw[32..64], true, parent)?
         dir.next = 2
     }
+    let pending: u64 = 0
     while dir.next < raw.len / 32 {
         let slot = dir.next
         let record = raw[slot * 32..(slot + 1) * 32]
         if record[0] == 0 { break }
         dir.next += 1
-        if record[0] == 229 { continue }
+        if record[0] == 229 {
+            if pending != 0 { fail Invalid { why: "orphan long name before deleted entry" } }
+            continue
+        }
         let flags = record[11]
-        if flags == 15 { dir.long_slots += 1; continue }
+        if flags == 15 {
+            pending += 1
+            if pending > 20 { fail Invalid { why: "long name exceeds 20 records" } }
+            continue
+        }
         if flags >= 64 { fail Invalid { why: "reserved attribute bits at slot $slot" } }
         let id = word(record, 26)
         let size = dword(record, 28)
         if (flags & 8) != 0 {
+            if pending != 0 { fail Invalid { why: "long name before volume label" } }
             if first != 0 || dir.label != "" || (flags & 16) != 0 || id != 0 || size != 0 {
                 fail Invalid { why: "invalid or repeated volume label" }
             }
@@ -84,8 +95,16 @@ fn directory(raw: [u8], first: u64, parent: u64) -> Directory fails { Invalid } 
         }
         let folder = (flags & 16) != 0
         if folder && (size != 0 || id < 2) { fail Invalid { why: "invalid subdirectory at slot $slot" } }
-        let name = alias(record)?
-        dir.entries.push(Entry { name, slot, flags, first: id, size, directory: folder })
+        let short = alias(record)?
+        let name = short.clone()
+        if pending != 0 {
+            let prefix = raw[(slot - pending) * 32..slot * 32]
+            name = decode_long(prefix, record)?
+        }
+        dir.entries.push(Entry { name, short, long_count: pending, slot, flags, first: id, size, directory: folder })
+        dir.long_slots += pending
+        pending = 0
     }
+    if pending != 0 { fail Invalid { why: "orphan long name at directory end" } }
     dir
 }
