@@ -1,0 +1,59 @@
+namespace atoll
+
+test "compact VFAT records preserve alias dates flags and exact UTF16 slots" {
+    let ok = try {
+        let raw = dot_records(6, 0)
+        let tombstone = std.text.to_bytes(std.text.repeat("A", 32))
+        tombstone.set(0, 229u8)
+        raw.push_bytes(tombstone.view_of())
+        let name = ShortName { field: "MAP~1   DAT", display: "Signalling 🚦.dat" }
+        let short = new_record(name, 39u8, 5, 1025)
+        short.set(13, 118u8)
+        let seq = named_sequence(name, short)?
+        raw.push_bytes(seq.view_of())
+        let pack = pack_layout(packing_example(), sample_disk(32, 32))?
+        let out = compact_records(raw.view_of(), false, true, pack, 512)?
+        let parsed = read_directory(out.raw.view_of(), 3, 0, true)?
+        let file = parsed.entries[0]
+        let end = out.raw.len() - 32
+        file.first == 4 && file.flags == 39 && file.short == "MAP~1.DAT" &&
+            file.name == name.display && out.raw.get(end + 13) == 118 &&
+            std.bytes.eq(out.raw.view_of()[64..end], seq.view_of()[0..seq.len() - 32])
+    } catch { _ => false }
+    assert ok
+}
+
+test "high parent links shrink without leaving a false extended attribute index" {
+    let raw = dot_records(135000, 70000)
+    let pack = Packing {}
+    pack.runs.insert(135000u64, PackedRun { first: 7, count: 1 })
+    pack.runs.insert(70000u64, PackedRun { first: 5, count: 1 })
+    let ok = try {
+        let out = compact_records(raw.view_of(), true, false, pack, 64)?
+        let _ = directory(out.raw.view_of(), 7, 5)?
+        word(out.raw.view_of(), 20) == 0 && word(out.raw.view_of(), 52) == 0
+    } catch { _ => false }
+    assert ok
+}
+
+test "compact output stops at the terminator and retains OEM label bytes" {
+    let label = slot_record("LABEL      ", 8, 0, 0, 0)
+    label.set(0, 144u8)
+    let gap = zeros(32)
+    label.push_bytes(gap.view_of())
+    let stale = slot_record("STALE      ", 32, 0, 3, 7)
+    label.push_bytes(stale.view_of())
+    let out = try { compact_records(label.view_of(), false, true, Packing {}, 32)? } catch { _ => PackedDirectory {} }
+    assert out.raw.len() == 32 && out.label.len() == 11 && out.label.get(0) == 144
+}
+
+test "reject unmapped clusters, legacy field conflicts and undersized destination" {
+    let file = slot_record("KEPT       ", 32, 0, 5, 7)
+    let pack = Packing {}
+    let missing = try { let _ = compact_records(file.view_of(), false, true, pack, 32)?; false } catch { _ => true }
+    pack.runs.insert(5u64, PackedRun { first: 70000, count: 1 })
+    let full = try { let _ = compact_records(file.view_of(), false, true, pack, 0)?; false } catch { _ => true }
+    put_word(mut file, 20, 33)
+    let ea = try { let _ = compact_records(file.view_of(), false, true, pack, 32)?; false } catch { _ => true }
+    assert missing && full && ea
+}
