@@ -66,6 +66,10 @@ fn dword(bytes: [u8], at: u64) -> u64 {
 }
 
 fn boot(bytes: [u8], length: u64) -> Layout fails { Invalid } {
+    layout(declared_geometry(bytes)?, length)?
+}
+
+fn declared_geometry(bytes: [u8]) -> Geometry fails { Invalid } {
     if bytes.len < 512 || word(bytes, 510) != 43605 { fail Invalid { why: "missing boot sector signature" } }
     let sectors = word(bytes, 19)
     let large = dword(bytes, 32)
@@ -90,7 +94,7 @@ fn boot(bytes: [u8], length: u64) -> Layout fails { Invalid } {
         geo.fsinfo = optional_sector(word(bytes, 48))
         geo.backup = optional_sector(word(bytes, 50))
     }
-    layout(geo, length)?
+    geo
 }
 
 fn describe(disk: Layout) -> str {

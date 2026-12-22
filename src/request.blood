@@ -44,7 +44,7 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
         if args.len() == 3 { job.offset = boot_address(args[2])? }
         return job
     }
-    if (action == "audit" || action == "lost") && args.len() == 2 { return job }
+    if (action == "audit" || action == "lost" || action == "volumes") && args.len() == 2 { return job }
     if action == "reconnect" && args.len() == 4 {
         job.path = args[2]
         job.output = args[3]

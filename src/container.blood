@@ -1,0 +1,43 @@
+namespace atoll
+
+fn probe_volume(header: [u8], part: Partition) -> Layout fails { Invalid } {
+    let g = declared_geometry(header)?
+    let declared = g.sector * g.sectors
+    if declared > part.length { fail Invalid { why: "declared FAT length exceeds container" } }
+    let disk = layout(g, declared)?
+    if part.slot != 0 && partition_bits(part.kind) != disk.bits {
+        fail Invalid { why: "partition type disagrees with FAT width" }
+    }
+    disk
+}
+
+fn raw_part(length: u64) -> Partition {
+    Partition { slot: 0, kind: 0u8, start: 0, length }
+}
+
+fn probe_row(part: Partition, header: [u8]) -> str {
+    let kind = if part.slot == 0 { "raw" } else { "0x${hex_byte(part.kind)}" }
+    let status = if part.active { "yes" } else { "no" }
+    let prefix = "${part.slot}\t$kind\t$status\t${part.start}\t${part.length}"
+    if part.slot != 0 && partition_bits(part.kind) == 0 { return "$prefix\t-\t-\tunsupported type" }
+    let disk = try { probe_volume(header, part)? } catch { Invalid { why } => return "$prefix\t-\t-\t$why" }
+    let bytes = disk.geo.sector * disk.geo.sectors
+    "$prefix\t$bytes\t${part.length - bytes}\tFAT${disk.bits}"
+}
+
+fn container_parts(first: [u8], length: u64) -> Vec<Partition> fails { Invalid } {
+    let raw = raw_part(length)
+    let standalone = try { let _ = probe_volume(first, raw)?; true } catch { _ => false }
+    if standalone { return [raw] }
+    primary_parts(first, length)?
+}
+
+fn volume_table(fd: std.os.Fd, first: [u8], length: u64) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let parts = container_parts(first, length)?
+    let text = "slot\ttype\tactive\tstart_byte\tcontainer_bytes\tvolume_bytes\tpadding\tgeometry"
+    for part in parts {
+        let header = read_exact(fd, part.start, 512)?
+        text.push("\n${probe_row(part, header.view_of())}")
+    }
+    text
+}
