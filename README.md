@@ -12,3 +12,41 @@ mise install
 mise run test
 mise run run -- --help
 ```
+
+## Examine an image
+
+Work in a trusted directory with stable regular files. Use a copy of the complete volume starting at its boot sector. Leave the image unmounted and unchanged while a command runs. To try the tools without an existing disk, create a floppy with dosfstools and put a file on it with mtools.
+
+```sh
+mkfs.fat -C -n WORK work.img 1440
+mcopy -i work.img README.md ::/NOTES.TXT
+mise run run -- info work.img
+mise run run -- space work.img
+mise run run -- check work.img
+mise run run -- tree work.img
+mise run run -- extents work.img /NOTES.TXT
+mise run run -- get work.img /NOTES.TXT recovered.txt
+cmp README.md recovered.txt
+```
+
+All image reads use bounded offsets. Atoll rejects symlinks at the input filename and refuses to replace output files. A failed write can leave an incomplete new file. Exit status 2 means invalid arguments, inconsistent media or an unsupported feature. Status 3 means an I/O failure.
+
+## Limits
+
+| Resource | Accepted range |
+| --- | --- |
+| Image | Whole FAT12 or FAT16 volume up to 512 MiB |
+| Logical sector | 512, 1024, 2048 or 4096 bytes |
+| Cluster | Power of two sectors, up to 32 KiB |
+| Allocation tables | One or two identical copies, at most 1 MiB each |
+| Entries | 8192 active files and subdirectories combined |
+| Subdirectory space | 2 MiB each, 8 MiB total |
+| Paths | Absolute, ASCII short aliases, up to 32 components and 1024 bytes |
+
+The checker verifies allocation and directory links. It skips VFAT long names and deleted records. Boot code and file content are never executed. No raw device, mount or partition operations.
+
+## Interoperability
+
+With `mkfs.fat`, `fsck.fat`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets.
+
+[Release notes](docs/releases/)
