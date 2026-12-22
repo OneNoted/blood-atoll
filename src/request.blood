@@ -32,6 +32,12 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
         return job
     }
     if (action == "audit" || action == "lost") && args.len() == 2 { return job }
+    if action == "rescue" && args.len() == 4 {
+        job.count = decimal(args[2])?
+        if job.count < 2 { fail Invalid { why: "expected a data cluster number" } }
+        job.output = args[3]
+        return job
+    }
     if action == "restore" { return restore_options(args, job)? }
     if action == "compare" {
         if args.len() != 3 && (args.len() != 4 || args[3] != "--files") { fail Invalid { why: usage() } }

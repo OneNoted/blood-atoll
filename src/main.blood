@@ -27,6 +27,7 @@ fn usage() -> str {
     text.push("  hex IMAGE NUMBER [OFFSET LENGTH]  dump bytes within a sector\n")
     text.push("  slice IMAGE FIRST COUNT OUT       save raw sectors\n")
     text.push("  lost IMAGE             classify unreachable allocation chains\n")
+    text.push("  rescue IMAGE FIRST_CLUSTER OUT  export one isolated chain, including slack\n")
     text.push("  audit IMAGE            examine each allocation table independently\n")
     text.push("  restore IMAGE OUT --fat=1|2  rebuild the other table from this copy\n")
     text.push("  boots IMAGE [BYTE]     inspect candidate FAT32 boot records\n")

@@ -46,9 +46,9 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     if action == "headers" { return headers(fd, disk, header.view_of(), space)? }
     let advice = reserved_check(fd, disk, header.view_of(), space)?
     if action == "space" { return "${space_report(disk, space)}$advice" }
-    if action == "lost" {
+    if action == "lost" || action == "rescue" {
         if space.dirty || space.error { fail Invalid { why: "unclean volume status, inspect with space" } }
-        return lost_command(fd, disk, bytes.view_of())?
+        return lost_command(fd, disk, bytes.view_of(), job)?
     }
     let book = catalog(fd, disk, bytes.view_of())?
     if action == "map" || action == "sector" { return map_report(disk, bytes.view_of(), book, job)? }

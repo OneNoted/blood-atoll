@@ -1,0 +1,41 @@
+namespace atoll
+
+test "isolated chain extraction follows logical order and includes full clusters" {
+    let d = sample_disk(16, 11)
+    let fat = initial_table(d)
+    set_link(mut fat, 16, 9, 3)
+    set_link(mut fat, 16, 3, 4)
+    set_link(mut fat, 16, 4, 65535)
+    let seen = Ownership {}
+    let ok = try {
+        let parts = lost_segments(d, fat.view_of(), seen)?
+        let chain = isolated_chain(d, fat.view_of(), seen, parts, 9)?
+        let runs = extents(d, chain, chain.ids.len() * unit(d))
+        let rejected = try { let _ = isolated_chain(d, fat.view_of(), seen, parts, 3)?; false } catch { _ => true }
+        rejected && runs.len() == 2 && runs[0].physical == 40 * 512 &&
+            runs[0].bytes == 512 && runs[1].physical == 34 * 512 && runs[1].bytes == 1024
+    } catch { _ => false }
+    assert ok
+}
+
+test "rescue rejects references into live data, ambiguous chains and empty slots" {
+    let d = sample_disk(32, 12)
+    let fat = initial_table(d)
+    let seen = Ownership { serial: 1 }
+    mark_owner(mut seen, 2)
+    set_link(mut fat, 32, 3, 2)
+    set_link(mut fat, 32, 4, 4)
+    set_link(mut fat, 32, 5, 6)
+    set_link(mut fat, 32, 7, 6)
+    set_link(mut fat, 32, 6, 268435455)
+    for id: u64 in 2..9 {
+        let rejected = try {
+            let parts = lost_segments(d, fat.view_of(), seen)?
+            let _ = isolated_chain(d, fat.view_of(), seen, parts, id)?
+            false
+        } catch { _ => true }
+        assert rejected
+    }
+    assert !request_ok(["rescue", "in", "0", "out"])
+    assert request_ok(["rescue", "in", "70002", "out"])
+}

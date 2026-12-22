@@ -75,8 +75,27 @@ fn lost_report(d: Layout, parts: Vec<LostSegment>) -> str {
     text
 }
 
-fn lost_command(fd: std.os.Fd, d: Layout, fat: [u8]) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn isolated_chain(d: Layout, fat: [u8], live: Ownership, parts: Vec<LostSegment>, head: u64) -> Chain fails { Invalid } {
+    for part in parts {
+        if part.head != head { continue }
+        if !isolated(part) { fail Invalid { why: "cluster $head does not start an isolated chain" } }
+        let owners = live
+        let chain = trace(d, fat, mut owners, head)?
+        if chain.ids.len() != part.count || chain.runs != part.runs {
+            fail Invalid { why: "isolated chain disagrees with segment index" }
+        }
+        return chain
+    }
+    fail Invalid { why: "cluster $head does not start a lost segment" }
+}
+
+fn lost_command(fd: std.os.Fd, d: Layout, fat: [u8], job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let seen = Ownership {}
     let _ = live_catalog(fd, d, fat, mut seen)?
-    lost_report(d, lost_segments(d, fat, seen)?)
+    let parts = lost_segments(d, fat, seen)?
+    if job.action == "lost" { return lost_report(d, parts) }
+    let chain = isolated_chain(d, fat, seen, parts, job.count)?
+    let size = chain.ids.len() * unit(d)
+    extract(fd, extents(d, chain, size), job.output)?
+    "Recovered $size raw bytes from ${chain.ids.len()} clusters including any slack"
 }
