@@ -31,7 +31,7 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
         if args.len() == 3 { job.offset = boot_address(args[2])? }
         return job
     }
-    if action == "audit" && args.len() == 2 { return job }
+    if (action == "audit" || action == "lost") && args.len() == 2 { return job }
     if action == "restore" { return restore_options(args, job)? }
     if action == "compare" {
         if args.len() != 3 && (args.len() != 4 || args[3] != "--files") { fail Invalid { why: usage() } }

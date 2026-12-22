@@ -70,8 +70,14 @@ fn verify_owners(d: Layout, fat: [u8], seen: Ownership) fails { Invalid } {
 }
 
 fn catalog(fd: std.os.Fd, d: Layout, fat: [u8]) -> Catalog needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    let book = Catalog {}
     let seen = Ownership {}
+    let book = live_catalog(fd, d, fat, mut seen)?
+    verify_owners(d, fat, seen)?
+    book
+}
+
+fn live_catalog(fd: std.os.Fd, d: Layout, fat: [u8], mut seen: Ownership) -> Catalog needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let book = Catalog {}
     if d.bits == 32 {
         book.root_chain = trace(d, fat, mut seen, d.geo.root_id)?
         if book.root_chain.ids.len() * unit(d) > 2097152 { fail Invalid { why: "root directory exceeds 2 MiB" } }
@@ -92,7 +98,6 @@ fn catalog(fd: std.os.Fd, d: Layout, fat: [u8]) -> Catalog needs { std.sys.Fs } 
         let children = read_directory(buf.view_of(), folder.first, item.parent, d.bits == 32)?
         attach(mut book, mut seen, d, fat, folder, children)?
     }
-    verify_owners(d, fat, seen)?
     book
 }
 
