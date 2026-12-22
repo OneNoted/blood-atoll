@@ -1,0 +1,28 @@
+namespace atoll
+
+struct Request {
+    action: str,
+    image: str,
+    path: str = "",
+    output: str = ""
+}
+
+fn request(args: Vec<str>) -> Request fails { Invalid } {
+    if args.len() < 2 { fail Invalid { why: usage() } }
+    for value in args {
+        if value == "" { fail Invalid { why: "empty argument" } }
+    }
+    let action = args[0]
+    let job = Request { action, image: args[1] }
+    if action == "info" || action == "space" || action == "tree" || action == "check" {
+        if args.len() != 2 { fail Invalid { why: usage() } }
+        return job
+    }
+    if (action == "extents" && args.len() == 3) || (action == "get" && args.len() == 4) {
+        job.path = args[2]
+        if !job.path.starts_with("/") { fail Invalid { why: "expected absolute volume path" } }
+        if action == "get" { job.output = args[3] }
+        return job
+    }
+    fail Invalid { why: usage() }
+}

@@ -29,7 +29,9 @@ fn tables(fd: std.os.Fd, d: Layout) -> std.bytes.Bytes needs { std.sys.Fs } fail
     bytes
 }
 
-fn inspect(action: str, path: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let action = job.action
+    let path = job.image
     let length = regular(path, 536870912)?
     let fd = std.sys.Fs.open(path, .Read)?
     defer { let _ = try std.sys.Fs.close(move fd) }
@@ -42,5 +44,15 @@ fn inspect(action: str, path: str) -> str needs { std.sys.Fs } fails { Invalid, 
     let book = catalog(fd, disk, bytes.view_of())?
     if action == "tree" { return tree(book) }
     if space.dirty || space.error { fail Invalid { why: "unclean volume status, inspect with space" } }
-    summary(book)
+    if action == "check" { return summary(book) }
+    let item = locate(book, job.path)?
+    let size = item.entry.size
+    if item.entry.directory {
+        if action == "get" { fail Invalid { why: "cannot extract a directory" } }
+        size = item.chain.ids.len() * unit(disk)
+    }
+    let runs = extents(disk, item.chain, size)
+    if action == "extents" { return extent_report(disk, runs) }
+    extract(fd, runs, job.output)?
+    "Extracted $size bytes"
 }

@@ -1,0 +1,62 @@
+namespace atoll
+
+copy struct Extent {
+    logical: u64,
+    physical: u64,
+    clusters: u64,
+    bytes: u64
+}
+
+fn locate(book: Catalog, path: str) -> Item fails { Invalid } {
+    let key = path.to_ascii_uppercase()
+    for item in book.items {
+        if item.path.to_ascii_uppercase() == key { return item }
+    }
+    fail Invalid { why: "no such volume path" }
+}
+
+fn extents(d: Layout, chain: Chain, length: u64) -> Vec<Extent> {
+    let result: Vec<Extent> = []
+    let i: u64 = 0
+    while i < chain.ids.len() {
+        let start = i
+        let first = chain.ids[i]
+        i += 1
+        while i < chain.ids.len() && chain.ids[i] == chain.ids[i - 1] + 1 { i += 1 }
+        let count = i - start
+        let logical = start * unit(d)
+        let size = count * unit(d)
+        if length - logical < size { size = length - logical }
+        let physical = cluster_sector(d, first) * d.geo.sector
+        result.push(Extent { logical, physical, clusters: count, bytes: size })
+    }
+    result
+}
+
+fn extent_report(d: Layout, runs: Vec<Extent>) -> str {
+    let text = "file_offset\timage_offset\tsector\tclusters\tbytes"
+    for run in runs {
+        text.push("\n${run.logical}\t${run.physical}\t${run.physical / d.geo.sector}\t${run.clusters}\t${run.bytes}")
+    }
+    text
+}
+
+fn transfer(src: std.os.Fd, dst: std.os.Fd, start: u64, length: u64) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let offset: u64 = 0
+    while offset < length {
+        let size = length - offset
+        if size > 65536 { size = 65536 }
+        let data = read_exact(src, start + offset, size)?
+        std.sys.Fs.write_all(dst, data.view_of())?
+        offset += size
+    }
+}
+
+fn extract(fd: std.os.Fd, runs: Vec<Extent>, output: str) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let dst = std.sys.Fs.open(output, .CreateNew)?
+    defer { let _ = try std.sys.Fs.close(move dst) }
+    for run in runs {
+        transfer(fd, dst, run.physical, run.bytes)?
+    }
+    std.sys.Fs.sync(dst)?
+}
