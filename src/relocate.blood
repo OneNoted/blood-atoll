@@ -46,9 +46,9 @@ fn relocate(fd: std.os.Fd, d: Layout, fat: std.bytes.Bytes, book: Catalog, job: 
         let data = folder_bytes(fd, d, dest.parent)?
         folder = Folder { chain: dest.parent, raw: data }
         if item.entry.directory {
-            let at = cluster_sector(d, item.entry.first) * d.geo.sector + 32 + 26
-            let link = zeros(2)
-            put_word(mut link, 0, next)
+            let at = cluster_sector(d, item.entry.first) * d.geo.sector + 32
+            let link = read_exact(fd, at, 32)?
+            set_record_cluster(mut link, 0, next, d.bits == 32)
             replace_bytes(mut changes, at, link)
         }
     }

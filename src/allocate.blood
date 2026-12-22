@@ -1,6 +1,12 @@
 namespace atoll
 
 fn set_link(mut fat: std.bytes.Bytes, bits: u64, id: u64, next: u64) {
+    if bits == 32 {
+        let start = id * 4
+        let reserved = dword(fat.view_of(), start) & 4026531840
+        put_dword(mut fat, start, reserved | next)
+        return
+    }
     if bits == 16 {
         put_word(mut fat, id * 2, next)
         return

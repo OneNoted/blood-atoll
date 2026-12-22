@@ -22,7 +22,7 @@ fn update_entry(d: Layout, fat: std.bytes.Bytes, folder: Folder, item: Item, rem
         let path = allocate(d, mut table, (size + unit(d) - 1) / unit(d))?
         patch_runs(mut changes, d, path, size)
         parent.raw.set(offset + 11, item.entry.flags | 32u8)
-        put_word(mut parent.raw, offset + 26, first_id(path))
+        set_record_cluster(mut parent.raw, offset, first_id(path), d.bits == 32)
         put_dword(mut parent.raw, offset + 28, size)
     }
     clear_released(mut changes, d, table.view_of(), item.chain)
