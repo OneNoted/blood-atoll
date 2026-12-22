@@ -1,0 +1,43 @@
+namespace atoll
+
+fn edit_full(action: str, size: u64, flags: u8) -> Changes fails { Invalid } {
+    let disk = sample_disk(16, 3)
+    let fat = initial_table(disk)
+    let path = allocate(disk, mut fat, 3)?
+    let raw = slot_record("FULL    BIN", flags, 24, 2, 0)
+    put_dword(mut raw, 28, 1536)
+    let dir = directory(raw.view_of(), 0, 0)?
+    let book = Catalog {}
+    book.items.push(Item { entry: dir.entries[0], parent: 0, depth: 1, chain: path, path: "/full.bin" })
+    let job = Request { action, image: "disk", path: "/FULL.BIN", output: "next" }
+    plan_edit(disk, fat, Folder { chain: Chain {}, raw }, "FULL.BIN", book, job, size)?
+}
+
+test "replacement on full media reuses old storage and erases freed suffix" {
+    let changes = try { edit_full("replace", 513, 2u8)? } catch { _ => Changes {} }
+    assert changes.patches.len() == 5
+    let data = changes.patches[0]
+    assert data.count == 513 && data.size == 1024 && data.start == 33 * 512
+    let clear = changes.patches[1]
+    assert clear.count == 0 && clear.size == 512 && clear.start == 35 * 512
+    let record = changes.patches[2].literal.view_of()
+    assert record[11] == 34 && record[12] == 24 && dword(record, 28) == 513
+    assert fat_entry(changes.patches[3].literal.view_of(), 16, 4) == 0
+}
+
+test "removal tombstones the slot and frees the entire chain" {
+    let changes = try { edit_full("remove", 0, 32u8)? } catch { _ => Changes {} }
+    assert changes.patches.len() == 4 && changes.patches[0].size == 1536
+    let record = changes.patches[1].literal.view_of()
+    assert record[0] == 229 && word(record, 26) == 0 && dword(record, 28) == 0
+    assert fat_entry(changes.patches[2].literal.view_of(), 16, 2) == 0
+}
+
+test "oversized replacement and read-only edits fail during planning" {
+    let issue = try { let _ = edit_full("replace", 1537, 0u8)?; "" } catch { Invalid { why } => why }
+    assert issue.contains("only 3 available")
+    for action in ["replace", "remove"] {
+        let message = try { let _ = edit_full(action, 0, 1u8)?; "" } catch { Invalid { why } => why }
+        assert message.contains("read-only")
+    }
+}

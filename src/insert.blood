@@ -47,22 +47,20 @@ fn add_entry(d: Layout, fat: std.bytes.Bytes, folder: Folder, name: ShortName, d
 
 fn install(fd: std.os.Fd, d: Layout, fat: std.bytes.Bytes, book: Catalog, job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     if book.long_slots != 0 { fail Invalid { why: "editing requires a short-name volume" } }
-    if book.items.len() >= 8192 { fail Invalid { why: "entry limit reached" } }
-    if item_index(book, job.path) < book.items.len() { fail Invalid { why: "volume path already exists" } }
     let dest = target(book, job.path)?
-    let name = short_name(dest.name)?
     let raw = folder_bytes(fd, d, dest.parent)?
     let folder = Folder { chain: dest.parent, raw }
     let length = d.geo.sectors * d.geo.sector
-    if job.action == "mkdir" {
-        let changes = add_entry(d, fat, folder, name, true, 0, book.dir_budget)?
+    if job.source == "" {
+        let changes = plan_edit(d, fat, folder, dest.name, book, job, 0)?
         write_copy(fd, length, fd, 0, changes, job.output)?
+        if job.action == "remove" { return "Removed entry" }
         return "Added directory"
     }
     let size = regular(job.source, length)?
     let src = std.sys.Fs.open(job.source, .Read)?
     defer { let _ = try std.sys.Fs.close(move src) }
-    let changes = add_entry(d, fat, folder, name, false, size, book.dir_budget)?
+    let changes = plan_edit(d, fat, folder, dest.name, book, job, size)?
     write_copy(fd, length, src, size, changes, job.output)?
-    "Added $size bytes"
+    "Wrote $size bytes"
 }

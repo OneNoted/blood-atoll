@@ -19,12 +19,13 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
         if args.len() != 2 { fail Invalid { why: usage() } }
         return job
     }
-    let output = action == "get" || action == "mkdir"
-    if (action == "extents" && args.len() == 3) || (output && args.len() == 4) || (action == "put" && args.len() == 5) {
+    let output = action == "get" || action == "mkdir" || action == "remove"
+    let source = action == "put" || action == "replace"
+    if (action == "extents" && args.len() == 3) || (output && args.len() == 4) || (source && args.len() == 5) {
         job.path = args[2]
         if !job.path.starts_with("/") { fail Invalid { why: "expected absolute volume path" } }
         if output { job.output = args[3] }
-        if action == "put" { job.source = args[3]; job.output = args[4] }
+        if source { job.source = args[3]; job.output = args[4] }
         return job
     }
     fail Invalid { why: usage() }
