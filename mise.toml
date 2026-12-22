@@ -28,3 +28,6 @@ run = "python3 tools/edits.py"
 
 [tasks.names]
 run = "python3 tools/names.py"
+
+[tasks.metadata]
+run = "python3 tools/metadata.py"
