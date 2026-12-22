@@ -35,7 +35,12 @@ mise run run -- get ready.img /docs/notes.txt copy.txt
 cmp README.md copy.txt
 ```
 
-Every edit creates a complete new image. Use `replace` with the same arguments as `put` to update an existing file. Use `remove IMAGE /PATH OUT` for a file or empty folder. See the [editing guide](docs/releases/v0.3.0.md) for allocation and free-space behavior. Editing currently requires short names throughout the volume.
+Every edit creates a complete new image. Use `replace` with the same arguments as `put` to update an existing file. Use `remove IMAGE /PATH OUT` for a file or empty folder. See the [editing guide](docs/releases/v0.3.0.md) for allocation and free-space behavior. Use the [names and moves guide](docs/releases/v0.4.0.md) to work with long filenames, Unicode labels for files and directories, or DOS aliases.
+
+```sh
+mise run run -- move ready.img /docs "/Field notes" renamed.img
+mise run run -- tree renamed.img
+```
 
 ## Examine an image
 
@@ -65,12 +70,12 @@ All image reads use bounded offsets. Atoll rejects symlinks at the input filenam
 | Allocation tables | One or two identical copies, at most 1 MiB each |
 | Entries | 8192 active files and subdirectories combined |
 | Subdirectory space | 2 MiB each, 8 MiB total |
-| Paths | Absolute, ASCII short aliases, up to 32 components and 1024 bytes |
+| Paths | Absolute, Unicode or DOS code page 850 aliases, up to 32 components and 1024 UTF-8 bytes |
 
-The checker verifies allocation and directory links. It skips VFAT long names and deleted records. Boot code and file content are never executed. No raw device, mount or partition operations.
+The checker verifies allocation, directory links and VFAT name sequences. It skips deleted records. Boot code and file content are never executed. No raw device, mount or partition operations.
 
 ## Interoperability
 
-With `mkfs.fat`, `fsck.fat`, `mdir`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets. Run `mise run formats` for the reverse direction, including eight fresh images populated by mtools. Run `mise run edits` for full-volume replacement and fragmented subdirectory checks.
+With `mkfs.fat`, `fsck.fat`, `mdir`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets. Run `mise run formats` for the reverse direction, including eight fresh images populated by mtools. Run `mise run edits` for full-volume replacement and fragmented subdirectory checks. Run `mise run names` with a UTF-8 locale for multilingual directory moves and VFAT encoding checks.
 
 [Release notes](docs/releases/)
