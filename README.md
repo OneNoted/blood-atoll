@@ -33,6 +33,8 @@ mise run run -- format fat16:32 board.img --cluster=2048 --align=16 --slots=1024
 mise run run -- regions board.img
 ```
 
+For FAT32 inspection, formatting and extraction, see the [FAT32 guide](docs/releases/v0.8.0.md). Use `fat32:MIB` with 34 through 512 MiB. FAT32 images currently support read operations and creation only.
+
 Choose `floppy:KIB` with 360, 720, 1200, 1440 or 2880 KiB, or `fat16:MIB` with 4 through 512 MiB. The [format guide](docs/releases/v0.2.0.md) covers alignment, clusters and table sizing. All profiles create nonbootable files with deterministic contents.
 
 ## Populate a copy
@@ -99,10 +101,11 @@ Sector numbers start at zero. `map` takes an optional start and count in sectors
 
 | Resource | Accepted range |
 | --- | --- |
-| Image | Whole FAT12 or FAT16 volume up to 512 MiB |
+| Image | Whole FAT12, FAT16 or FAT32 volume up to 512 MiB |
 | Logical sector | 512, 1024, 2048 or 4096 bytes |
 | Cluster | Power of two sectors, up to 32 KiB |
 | Allocation tables | One or two identical copies, at most 1 MiB each |
+| FAT32 | Mirrored, 65,525 to 262,142 clusters, root up to 2 MiB |
 | Entries | 8192 active files and subdirectories combined |
 | Subdirectory space | 2 MiB each, 8 MiB total |
 | Paths | Absolute, Unicode or DOS code page 850 aliases, up to 32 components and 1024 UTF-8 bytes |
@@ -113,6 +116,6 @@ The checker verifies allocation, directory links and VFAT name sequences. It ski
 
 Run `mise run maps` for a Python cross-check of every sector, including bad clusters and slack.
 
-With `mkfs.fat`, `fsck.fat`, `mdir`, `mattrib`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets. Run `mise run formats` for the reverse direction, including eight fresh images populated by mtools. Run `mise run edits` for full-volume replacement and fragmented subdirectory checks. Run `mise run names` with a UTF-8 locale for multilingual directory moves and VFAT encoding checks. Run `mise run metadata` for directory attributes, labels and timestamps. Run `mise run deploy` for deterministic builds, a fragmented FAT16 payload and seven deliberate byte mismatches.
+With `mkfs.fat`, `fsck.fat`, `mdir`, `mattrib`, `mmd`, `mcopy` and `mdel` on PATH, run `mise run interop` to build disposable volumes, verify used space and reconstruct fragmented files from the reported byte offsets. Run `mise run formats` for the reverse direction, including eight fresh images populated by mtools. Run `mise run edits` for full-volume replacement and fragmented subdirectory checks. Run `mise run names` with a UTF-8 locale for multilingual directory moves and VFAT encoding checks. Run `mise run metadata` for directory attributes, labels and timestamps. Run `mise run deploy` for deterministic builds, a fragmented FAT16 payload and seven deliberate byte mismatches. Run `mise run wide` for FAT32 inspection and formatting.
 
 [Release notes](docs/releases/)
