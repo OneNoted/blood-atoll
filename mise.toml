@@ -1,4 +1,5 @@
 [tools]
+python = "3.14.7"
 rust = "1.96.1"
 
 [tools."cargo:AfkaraLP/transfusion"]
@@ -15,3 +16,6 @@ run = "transfusion test"
 
 [tasks.run]
 run = "transfusion run --"
+
+[tasks.interop]
+run = "python3 tools/interop.py"
