@@ -14,13 +14,13 @@ fn decimal(text: str) -> u64 fails { Invalid } {
 fn profile(args: Vec<str>, start: u64) -> Plan fails { Invalid } {
     if args.len() < start { fail Invalid { why: usage() } }
     let spec = args[1].split(":")
-    if spec.len() != 2 { fail Invalid { why: "expected floppy:KIB or fat16:MIB" } }
+    if spec.len() != 2 { fail Invalid { why: "expected floppy:KIB, fat16:MIB or fat32:MIB" } }
     let size = decimal(spec[1])?
     if spec[0] == "floppy" {
         if args.len() != start { fail Invalid { why: "floppy geometry is fixed" } }
         return floppy(size)?
     }
-    if spec[0] != "fat16" { fail Invalid { why: "expected floppy:KIB or fat16:MIB" } }
+    if spec[0] != "fat16" && spec[0] != "fat32" { fail Invalid { why: "expected floppy:KIB, fat16:MIB or fat32:MIB" } }
     let fields: Map<str, bool> = Map.new()
     let opt = FormatOptions {}
     for i: u64 in start..args.len() {
@@ -35,6 +35,10 @@ fn profile(args: Vec<str>, start: u64) -> Plan fails { Invalid } {
         else if name == "--cluster" { opt.cluster = n }
         else if name == "--slots" { opt.slots = n }
         else { fail Invalid { why: "unknown format option" } }
+    }
+    if spec[0] == "fat32" {
+        if fields.contains_key("--slots") { fail Invalid { why: "FAT32 has no fixed root slots" } }
+        return fat32(size, opt)?
     }
     fat16(size, opt)?
 }

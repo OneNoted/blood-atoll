@@ -24,8 +24,8 @@ fn usage() -> str {
     text.push("  slice IMAGE FIRST COUNT OUT       save raw sectors\n")
     text.push("  regions IMAGE          show sector ranges as TSV\n")
     text.push("  info IMAGE   inspect FAT12/16/32 geometry\n  space IMAGE  verify tables and count allocated clusters\n  tree IMAGE   list paths, aliases and extents as TSV\n  check IMAGE  verify active chains and directory links\n  extents IMAGE /PATH  map logical offsets to disk sectors\n  get IMAGE /PATH OUT  copy a file to a new host file\n\nUse a regular unpartitioned image file up to 512 MiB.\n")
-    text.push("Profiles: floppy:KIB or fat16:MIB (4..512)\n")
-    text.push("FAT16: --align=SECTORS --cluster=BYTES --slots=ROOT_ENTRIES")
+    text.push("Profiles: floppy:KIB, fat16:MIB (4..512), fat32:MIB (34..512)\n")
+    text.push("FAT16/32: --align=SECTORS --cluster=BYTES  FAT16 only: --slots=ROOT_ENTRIES")
     text
 }
 

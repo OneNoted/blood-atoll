@@ -46,14 +46,21 @@ fn boot_record(plan: Plan, label: str, serial: u64) -> std.bytes.Bytes {
     if g.sectors < 65536 { put_word(mut bytes, 19, g.sectors) }
     else { put_dword(mut bytes, 32, g.sectors) }
     bytes.set(21, g.media.to_u8())
-    put_word(mut bytes, 22, g.table)
+    let ext: u64 = 36
+    if plan.disk.bits == 32 {
+        put_dword(mut bytes, 36, g.table)
+        put_dword(mut bytes, 44, g.root_id)
+        put_word(mut bytes, 48, g.fsinfo)
+        put_word(mut bytes, 50, g.backup)
+        ext = 64
+    } else { put_word(mut bytes, 22, g.table) }
     put_word(mut bytes, 24, plan.track)
     put_word(mut bytes, 26, plan.heads)
-    bytes.set(36, plan.drive)
-    bytes.set(38, 41u8)
-    put_dword(mut bytes, 39, serial)
-    stamp(mut bytes, 43, label)
-    stamp(mut bytes, 54, "FAT${plan.disk.bits}   ")
+    bytes.set(ext, plan.drive)
+    bytes.set(ext + 2, 41u8)
+    put_dword(mut bytes, ext + 3, serial)
+    stamp(mut bytes, ext + 7, label)
+    stamp(mut bytes, ext + 18, "FAT${plan.disk.bits}   ")
     put_word(mut bytes, 510, 43605)
     bytes
 }
@@ -64,6 +71,11 @@ fn initial_table(disk: Layout) -> std.bytes.Bytes {
     bytes.set(1, 255u8)
     bytes.set(2, 255u8)
     if disk.bits == 16 { bytes.set(3, 255u8) }
+    if disk.bits == 32 {
+        bytes.set(3, 15u8)
+        put_dword(mut bytes, 4, 268435455)
+        put_dword(mut bytes, 8, 268435455)
+    }
     bytes
 }
 

@@ -83,7 +83,9 @@ fn manifest_header(fields: Vec<str>) -> Creation fails { Invalid } {
     if fields.len() < 2 || fields[0] != "volume" { fail Invalid { why: "first line must declare a volume" } }
     let args = ["format", fields[1], "manifest"]
     for i: u64 in 2..fields.len() { args.push(fields[i]) }
-    creation(args)?
+    let volume = creation(args)?
+    if volume.plan.disk.bits == 32 { fail Invalid { why: "deployment requires a FAT12 or FAT16 volume" } }
+    volume
 }
 
 fn line_text(raw: str) -> str {

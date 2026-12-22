@@ -1,0 +1,26 @@
+namespace atoll
+
+test "wide format separates primary and backup metadata from the root" {
+    let ok = try {
+        let job = creation(["format", "fat32:64", "out", "--label=LAKE", "--id=01020304"])?
+        let header = boot_record(job.plan, job.label, job.serial)
+        let image = blank_image(job, header)?
+        let d = boot(header.view_of(), image.length)?
+        let id = volume_identity(d, header.view_of())
+        let ranges = image.changes.patches
+        let counts = Space { free: d.clusters - 1 }
+        image.order.len() == 7 && d.bits == 32 && d.geo.root_id == 2 && d.root == d.data &&
+            std.bytes.eq(ranges[0].literal.view_of(), ranges[1].literal.view_of()) &&
+            ranges[2].start == 512 && ranges[3].start == 7 * 512 &&
+            fsinfo_notice(d, ranges[2].literal.view_of(), counts)? == "" &&
+            fat_entry(ranges[4].literal.view_of(), 32, 2) == 268435455 &&
+            id.contains("0102-0304") && id.contains("LAKE") && ranges[6].start == d.data * 512
+    } catch { _ => false }
+    assert ok
+}
+
+test "FAT32 payload budget excludes the initial root cluster" {
+    let report = preview_text(["plan", "fat32:64", "--align=8"])
+    assert report.contains("FAT32") && report.contains("66051584 payload bytes")
+    assert preview_text(["plan", "fat32:34", "--slots=1024"]).contains("fixed root")
+}

@@ -34,9 +34,10 @@ fn preview(plan: Plan) -> str {
     let d = plan.disk
     let g = d.geo
     let out = describe(d)
-    let ratio = (10000 * d.data + g.sectors / 2) / g.sectors
+    let root_cost = if d.bits == 32 { 1u64 } else { 0u64 }
+    let ratio = (10000 * (d.data + root_cost * g.group) + g.sectors / 2) / g.sectors
     let tail = g.sectors - d.data - d.clusters * g.group
-    out.push("\nCapacity ${d.clusters * unit(d)} payload bytes, $tail tail sectors")
+    out.push("\nCapacity ${(d.clusters - root_cost) * unit(d)} payload bytes, $tail tail sectors")
     out.push("\nMetadata ${ratio / 100}.${ratio / 10 % 10}${ratio % 10}%\n\n")
     out.push(region_table(d))
     out
