@@ -49,7 +49,7 @@ fn deployment_report(spec: Manifest, deployment: Deployment) -> str fails { Inva
     let report = describe(d)
     let plan = deployment.plan
     let space = count_space(d, deployment.fat.view_of())?
-    report.push("\nRoot usage ${plan.slots[0]} / ${d.geo.root_slots} slots\n")
+    report.push("\nRoot usage ${plan.slots[0]} / ${root_bytes(d, deployment.root_chain) / 32} slots\n")
     report.push(space_report(d, space))
     report.push("\n\nline\tkind\tsector\tclusters\truns\tbytes\tpath")
     for node in plan.nodes {

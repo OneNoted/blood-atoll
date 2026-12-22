@@ -7,7 +7,8 @@ struct BuildImage {
     length: u64
 }
 
-fn build_folders(volume: Creation, plan: Blueprint) -> Vec<std.bytes.Bytes> fails { Invalid } {
+fn build_folders(volume: Creation, deployment: Deployment) -> Vec<std.bytes.Bytes> fails { Invalid } {
+    let plan = deployment.plan
     let folders: Vec<std.bytes.Bytes> = []
     let root = std.bytes.Bytes.new()
     if volume.label != "NO NAME    " {
@@ -34,7 +35,7 @@ fn build_folders(volume: Creation, plan: Blueprint) -> Vec<std.bytes.Bytes> fail
             fail Invalid { why: "directory size disagrees with placement" }
         }
         if i != 0 && !plan.nodes[i - 1].entry.directory { continue }
-        let size = volume.plan.disk.geo.root_slots * 32
+        let size = root_bytes(volume.plan.disk, deployment.root_chain)
         if i != 0 { size = plan.nodes[i - 1].chain.ids.len() * unit(volume.plan.disk) }
         if size < folders[i].len() { fail Invalid { why: "directory exceeds allocated space" } }
         let padding = zeros(size - folders[i].len())
@@ -63,8 +64,13 @@ fn assemble(volume: Creation, deployment: Deployment) -> BuildImage fails { Inva
     replace_bytes(mut image.changes, 0, boot)
     patch_tables(mut image.changes, d, deployment.fat)
     let plan = deployment.plan
-    let folders = build_folders(volume, plan)?
-    replace_bytes(mut image.changes, d.root * d.geo.sector, folders[0])
+    if d.bits == 32 {
+        replace_bytes(mut image.changes, d.geo.backup * d.geo.sector, boot)
+        let hints = table_hints(d, deployment.fat.view_of())?
+        add_summaries(mut image.changes, d, hints.free, hints.next)
+    }
+    let folders = build_folders(volume, deployment)?
+    patch_folder(mut image.changes, d, Folder { chain: deployment.root_chain, raw: folders[0] })
     for i: u64 in 0..plan.nodes.len() {
         let node = plan.nodes[i]
         if node.entry.directory {

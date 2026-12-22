@@ -7,7 +7,13 @@ copy struct Hole {
 
 struct Deployment {
     plan: Blueprint,
-    fat: std.bytes.Bytes
+    fat: std.bytes.Bytes,
+    root_chain: Chain
+}
+
+fn root_bytes(d: Layout, root: Chain) -> u64 {
+    if d.bits == 32 { return root.ids.len() * unit(d) }
+    d.geo.root_slots * 32
 }
 
 fn gaps(d: Layout, table: [u8]) -> Vec<Hole> {
@@ -85,6 +91,17 @@ fn place_manifest(spec: Manifest) -> Deployment fails { Invalid } {
         if e.sector != 0 { plan.nodes[i].chain = pin_file(d, mut fat, e)? }
     }
     let holes = gaps(d, fat.view_of())
+    let root_chain = Chain {}
+    if d.bits == 32 {
+        append_cluster(mut root_chain, d.geo.root_id)
+        let bytes = plan.slots[0] * 32
+        if bytes > 2097152 { fail Invalid { why: "root directory exceeds 2 MiB" } }
+        if bytes > unit(d) {
+            let tail = claim(mut holes, (bytes - 1) / unit(d))?
+            for id in tail.ids { append_cluster(mut root_chain, id) }
+            link_chain(d, mut fat, root_chain)
+        }
+    }
     let budget: u64 = 8388608
     for i: u64 in 0..plan.nodes.len() {
         let e = plan.nodes[i].entry
@@ -103,5 +120,5 @@ fn place_manifest(spec: Manifest) -> Deployment fails { Invalid } {
         link_chain(d, mut fat, chain)
         plan.nodes[i].chain = chain
     }
-    Deployment { plan, fat }
+    Deployment { plan, fat, root_chain }
 }

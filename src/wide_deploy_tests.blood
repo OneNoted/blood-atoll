@@ -1,0 +1,50 @@
+namespace atoll
+
+test "wide deployment reserves the initial root and allocates its tail around pins" {
+    let source = "volume\tfat32:34\t--label=TIDE\npin\t1105\tDATA\t/PAGE\nbad\t4\t2\n"
+    for i: u64 in 0..15 { source.push("file\tEMPTY\t/ITEM$i\n") }
+    let valid = try {
+        let spec = parse_manifest(source)?
+        spec.entries[0].size = 8
+        let deployment = place_manifest(spec)?
+        let volume = spec.volume
+        let image = assemble(volume, deployment)?
+        let report = deployment_report(spec, deployment)?
+        let boot_copies: u64 = 0
+        let infos: u64 = 0
+        for p in image.changes.patches {
+            if p.start == 0 || p.start == 6 * 512 {
+                if p.literal.get(510) == 85 { boot_copies += 1 }
+            }
+            if p.start == 512 || p.start == 7 * 512 {
+                if info_signature(p.literal.view_of()) &&
+                    dword(p.literal.view_of(), 488) == volume.plan.disk.clusters - 5 &&
+                    dword(p.literal.view_of(), 492) == 7 { infos += 1 }
+            }
+        }
+        let root = deployment.root_chain
+        root.runs == 2 && root.ids[0] == 2 && root.ids[1] == 6 &&
+            report.contains("Root usage 17 / 32 slots") && boot_copies == 2 && infos == 2
+    } catch { _ => false }
+    assert valid
+}
+
+test "empty FAT32 deployments retain one allocated root cluster" {
+    let valid = try {
+        let spec = parse_manifest("volume\tfat32:34")?
+        let deployment = place_manifest(spec)?
+        let folders = build_folders(spec.volume, deployment)?
+        folders[0].len() == 512 && folders[0].get(0) == 0 && deployment.root_chain.ids.len() == 1
+    } catch { _ => false }
+    assert valid
+}
+
+test "a pin cannot overwrite the wide root" {
+    let rejected = try {
+        let spec = parse_manifest("volume\tfat32:34\npin\t1104\tB\t/B")?
+        spec.entries[0].size = 1
+        let _ = place_manifest(spec)?
+        false
+    } catch { Invalid { why } => why.contains("overlap at cluster 2") }
+    assert rejected
+}

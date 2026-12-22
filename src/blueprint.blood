@@ -56,7 +56,7 @@ fn blueprint(spec: Manifest) -> Blueprint fails { Invalid } {
         let node = try { build_node(entry, folders, mut names)? }
             catch { Invalid { why } => fail Invalid { why: "line ${entry.line}: $why" } }
         plan.slots[node.parent] += slots_for_name(node.name)
-        if plan.slots[0] > spec.volume.plan.disk.geo.root_slots {
+        if spec.volume.plan.disk.bits != 32 && plan.slots[0] > spec.volume.plan.disk.geo.root_slots {
             fail Invalid { why: "line ${entry.line}: fixed root directory is full" }
         }
         plan.nodes.push(node)
