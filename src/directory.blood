@@ -16,27 +16,29 @@ struct Directory {
     next: u64 = 0
 }
 
-fn short_field(raw: [u8], lower: bool, label: bool) -> str fails { Invalid } {
+fn short_field(raw: [u8], lower: bool, label: bool, initial: bool) -> str fails { Invalid } {
     let end = raw.len
     while end > 0 && raw[end - 1] == 32 { end -= 1 }
     let text = ""
     for i: u64 in 0..end {
         let c = raw[i]
-        if c < 32 || c > 126 { fail Invalid { why: "expected printable ASCII short name" } }
+        if i == 0 && initial && c == 5 { c = 229u8 }
+        if c < 32 || c == 127 { fail Invalid { why: "control byte in short name" } }
+        if c >= 128 { text.push_char(oem850(c)); continue }
         if !label && (c == 32 || c == 46) { fail Invalid { why: "misplaced space or dot in short name" } }
         if c == 34 || c == 42 || c == 43 || c == 44 || c == 47 || (c >= 58 && c <= 63) || (c >= 91 && c <= 93) || c == 124 {
             fail Invalid { why: "forbidden short name character" }
         }
-        if lower && c >= 65 && c <= 90 { c += 32 }
         text.push_byte(c)
     }
+    if lower { return text.to_lowercase() }
     text
 }
 
 fn alias(raw: [u8]) -> str fails { Invalid } {
-    let name = short_field(raw[0..8], (raw[12] & 8) != 0, false)?
+    let name = short_field(raw[0..8], (raw[12] & 8) != 0, false, true)?
     if name == "" { fail Invalid { why: "missing short name" } }
-    let ext = short_field(raw[8..11], (raw[12] & 16) != 0, false)?
+    let ext = short_field(raw[8..11], (raw[12] & 16) != 0, false, false)?
     if ext != "" { name.push(".$ext") }
     name
 }
@@ -76,7 +78,7 @@ fn directory(raw: [u8], first: u64, parent: u64) -> Directory fails { Invalid } 
             if first != 0 || dir.label != "" || (flags & 16) != 0 || id != 0 || size != 0 {
                 fail Invalid { why: "invalid or repeated volume label" }
             }
-            dir.label = short_field(record[0..11], false, true)?
+            dir.label = short_field(record[0..11], false, true, true)?
             if dir.label == "" { fail Invalid { why: "blank volume label" } }
             continue
         }

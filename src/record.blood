@@ -13,8 +13,9 @@ fn reserved_name(base: str) -> bool {
 }
 
 fn case_mask(name: str, bit: u8) -> u8 fails { Invalid } {
+    ascii_only(name)?
     let bytes = std.text.to_bytes(name)
-    let field = short_field(bytes.view_of(), false, false)?
+    let field = short_field(bytes.view_of(), false, false, false)?
     if field != name { fail Invalid { why: "unexpected trailing space" } }
     if name.to_ascii_uppercase() == name { return 0u8 }
     if name.to_ascii_lowercase() == name { return bit }

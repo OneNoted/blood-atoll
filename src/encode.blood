@@ -23,8 +23,9 @@ fn label_field(label: str) -> str fails { Invalid } {
     if label.len > 11 || label.starts_with(" ") || label.ends_with(" ") || label.contains(".") {
         fail Invalid { why: "expected a label up to 11 bytes without dots or outer spaces" }
     }
+    ascii_only(label)?
     let bytes = std.text.to_bytes(label)
-    let name = short_field(bytes.view_of(), false, true)?.to_ascii_uppercase()
+    let name = short_field(bytes.view_of(), false, true, true)?.to_ascii_uppercase()
     if name == "NO NAME" { fail Invalid { why: "NO NAME is reserved for an unlabeled volume" } }
     name.push(std.text.repeat(" ", 11 - name.len))
     name

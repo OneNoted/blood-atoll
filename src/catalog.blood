@@ -33,7 +33,7 @@ fn attach(mut book: Catalog, mut seen: Ownership, d: Layout, fat: [u8], folder: 
         if book.items.len() >= 8192 { fail Invalid { why: "more than 8192 entries" } }
         let path = "${folder.path}/${entry.name}"
         if folder.depth >= 32 || path.len > 1024 { fail Invalid { why: "path too deep or long" } }
-        let key = entry.name.to_ascii_uppercase()
+        let key = entry.name.to_uppercase()
         if names.contains_key(key) { fail Invalid { why: "duplicate path $path" } }
         names.insert(key, true)
         let chain = try {

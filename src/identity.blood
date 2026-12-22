@@ -28,13 +28,13 @@ fn identity(header: [u8]) -> str {
         let lo = "${hex_byte(header[40])}${hex_byte(header[39])}"
         text.push("\nSerial   $hi-$lo")
     }
-    if header[38] == 41 { text.push("\nLabel    ${safe_field(header[43..54])}") }
+    if header[38] == 41 { text.push("\nLabel    ${boot_label(header)}") }
     text
 }
 
 fn label_notice(header: [u8], root: str) -> str {
     if header[38] != 41 { return "" }
-    let label = safe_field(header[43..54])
+    let label = boot_label(header)
     if label == "NO NAME" { label = "" }
     if label == root { return "" }
     "\nWarning: boot label disagrees with root directory"

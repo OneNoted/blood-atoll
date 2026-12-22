@@ -1,0 +1,26 @@
+namespace atoll
+
+test "OEM 850 short aliases respect NT flags" {
+    let raw = slot_record("CAFE    TXT", 32, 24, 0, 0)
+    raw.set(3, 144u8)
+    let name = try { alias(raw.view_of())? } catch { _ => "" }
+    assert name == "café.txt"
+    raw.set(0, 183u8)
+    let title = try { alias(raw.view_of())? } catch { _ => "" }
+    assert title == "àafé.txt"
+}
+
+test "initial 05 encodes a real first E5 byte only on the name" {
+    let raw = slot_record("ABC        ", 0, 0, 0, 0)
+    raw.set(0, 5u8)
+    let name = try { alias(raw.view_of())? } catch { _ => "" }
+    assert name == "ÕBC"
+    raw.set(8, 5u8)
+    assert dir_issue(raw, 0, 0).contains("control")
+}
+
+test "new short records do not reinterpret UTF-8 bytes as OEM text" {
+    let label = try { let _ = label_field("ÉCOLE")?; false } catch { _ => true }
+    let alias_bad = try { let _ = short_name("café.txt")?; false } catch { _ => true }
+    assert label && alias_bad
+}
