@@ -37,12 +37,17 @@ fn free_chain(d: Layout, fat: [u8], count: u64) -> Chain fails { Invalid } {
     path
 }
 
-fn allocate(d: Layout, mut fat: std.bytes.Bytes, count: u64) -> Chain fails { Invalid } {
-    let chain = free_chain(d, fat.view_of(), count)?
+fn link_chain(d: Layout, mut fat: std.bytes.Bytes, chain: Chain) {
+    let count = chain.ids.len()
     for i: u64 in 0..count {
         let next = if i + 1 == count { reserved_start(d.bits) + 15 } else { chain.ids[i + 1] }
         set_link(mut fat, d.bits, chain.ids[i], next)
     }
+}
+
+fn allocate(d: Layout, mut fat: std.bytes.Bytes, count: u64) -> Chain fails { Invalid } {
+    let chain = free_chain(d, fat.view_of(), count)?
+    link_chain(d, mut fat, chain)
     chain
 }
 
