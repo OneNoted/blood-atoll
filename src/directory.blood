@@ -1,0 +1,89 @@
+namespace atoll
+
+struct Entry {
+    name: str,
+    slot: u64,
+    flags: u8,
+    first: u64,
+    size: u64,
+    directory: bool
+}
+
+struct Directory {
+    entries: Vec<Entry> = [],
+    label: str = "",
+    long_slots: u64 = 0,
+    next: u64 = 0
+}
+
+fn short_field(raw: [u8], lower: bool, label: bool) -> str fails { Invalid } {
+    let end = raw.len
+    while end > 0 && raw[end - 1] == 32 { end -= 1 }
+    let text = ""
+    for i: u64 in 0..end {
+        let c = raw[i]
+        if c < 32 || c > 126 { fail Invalid { why: "expected printable ASCII short name" } }
+        if !label && (c == 32 || c == 46) { fail Invalid { why: "misplaced space or dot in short name" } }
+        if c == 34 || c == 42 || c == 43 || c == 44 || c == 47 || (c >= 58 && c <= 63) || (c >= 91 && c <= 93) || c == 124 {
+            fail Invalid { why: "forbidden short name character" }
+        }
+        if lower && c >= 65 && c <= 90 { c += 32 }
+        text.push_byte(c)
+    }
+    text
+}
+
+fn alias(raw: [u8]) -> str fails { Invalid } {
+    let name = short_field(raw[0..8], (raw[12] & 8) != 0, false)?
+    if name == "" { fail Invalid { why: "missing short name" } }
+    let ext = short_field(raw[8..11], (raw[12] & 16) != 0, false)?
+    if ext != "" { name.push(".$ext") }
+    name
+}
+
+fn check_dot(raw: [u8], parent: bool, id: u64) fails { Invalid } {
+    let end = if parent { 2u64 } else { 1u64 }
+    for i: u64 in 0..11 {
+        let required = if i < end { 46u8 } else { 32u8 }
+        if raw[i] != required { fail Invalid { why: "missing directory dot entry" } }
+    }
+    if raw[11] != 16 || word(raw, 26) != id || dword(raw, 28) != 0 {
+        fail Invalid { why: "broken directory dot link, expected cluster $id" }
+    }
+}
+
+fn directory(raw: [u8], first: u64, parent: u64) -> Directory fails { Invalid } {
+    if raw.len % 32 != 0 { fail Invalid { why: "partial directory entry" } }
+    let dir = Directory {}
+    if first != 0 {
+        if raw.len < 64 { fail Invalid { why: "short subdirectory" } }
+        check_dot(raw[0..32], false, first)?
+        check_dot(raw[32..64], true, parent)?
+        dir.next = 2
+    }
+    while dir.next < raw.len / 32 {
+        let slot = dir.next
+        let record = raw[slot * 32..(slot + 1) * 32]
+        if record[0] == 0 { break }
+        dir.next += 1
+        if record[0] == 229 { continue }
+        let flags = record[11]
+        if flags == 15 { dir.long_slots += 1; continue }
+        if flags >= 64 { fail Invalid { why: "reserved attribute bits at slot $slot" } }
+        let id = word(record, 26)
+        let size = dword(record, 28)
+        if (flags & 8) != 0 {
+            if first != 0 || dir.label != "" || (flags & 16) != 0 || id != 0 || size != 0 {
+                fail Invalid { why: "invalid or repeated volume label" }
+            }
+            dir.label = short_field(record[0..11], false, true)?
+            if dir.label == "" { fail Invalid { why: "blank volume label" } }
+            continue
+        }
+        let folder = (flags & 16) != 0
+        if folder && (size != 0 || id < 2) { fail Invalid { why: "invalid subdirectory at slot $slot" } }
+        let name = alias(record)?
+        dir.entries.push(Entry { name, slot, flags, first: id, size, directory: folder })
+    }
+    dir
+}
