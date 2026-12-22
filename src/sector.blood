@@ -2,7 +2,17 @@ namespace atoll
 
 fn sector_query(mut job: Request, args: Vec<str>) fails { Invalid } {
     if job.action == "map" && args.len() == 2 { return }
-    if job.action == "map" && args.len() == 4 {
+    if job.action == "hex" && (args.len() == 3 || args.len() == 5) {
+        job.sector = decimal(args[2])?
+        if args.len() == 5 {
+            job.offset = decimal(args[3])?
+            job.count = decimal(args[4])?
+            if job.count == 0 { fail Invalid { why: "byte count must be positive" } }
+        }
+        return
+    }
+    if (job.action == "map" && args.len() == 4) || (job.action == "slice" && args.len() == 5) {
+        if job.action == "slice" { job.output = args[4] }
         job.sector = decimal(args[2])?
         job.count = decimal(args[3])?
         if job.count == 0 { fail Invalid { why: "sector count must be positive" } }

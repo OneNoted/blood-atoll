@@ -7,6 +7,7 @@ struct Request {
     output: str = "",
     source: str = "",
     sector: u64 = 0,
+    offset: u64 = 0,
     count: u64 = 0,
     destination: str = "",
     flags: Flags = Flags {},
@@ -25,7 +26,7 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
         if args.len() != 2 { fail Invalid { why: usage() } }
         return job
     }
-    if action == "map" || action == "sector" {
+    if action == "map" || action == "sector" || action == "hex" || action == "slice" {
         sector_query(mut job, args)?
         return job
     }

@@ -1,0 +1,54 @@
+namespace atoll
+
+fn address(value: u64) -> str {
+    let high = hex_byte((value / 16777216 % 256).to_u8())
+    let mid = hex_byte((value / 65536 % 256).to_u8())
+    let low = hex_byte((value / 256 % 256).to_u8())
+    "$high$mid$low${hex_byte((value % 256).to_u8())}"
+}
+
+fn hexdump(data: [u8], offset: u64) -> str {
+    let text = ""
+    let i: u64 = 0
+    while i < data.len {
+        if i != 0 { text.push("\n") }
+        text.push("${address(offset + i)} ")
+        let ascii = ""
+        for j: u64 in 0..16 {
+            if j == 8 { text.push(" ") }
+            if i + j >= data.len { text.push("   "); continue }
+            let byte = data[i + j]
+            text.push(" ${hex_byte(byte)}")
+            if byte >= 32 && byte < 127 { ascii.push_byte(byte) }
+            else { ascii.push(".") }
+        }
+        text.push("  |$ascii|")
+        i += 16
+    }
+    text
+}
+
+fn raw_extent(d: Layout, job: Request) -> Extent fails { Invalid } {
+    let sector = d.geo.sector
+    if job.sector >= d.geo.sectors { fail Invalid { why: "sector outside volume" } }
+    let at = job.sector * sector
+    let size = job.count * sector
+    if job.action == "hex" {
+        size = if job.count == 0 { sector } else { job.count }
+        if job.offset + size > sector { fail Invalid { why: "hex window exceeds sector" } }
+        at += job.offset
+    } else if job.count > d.geo.sectors - job.sector {
+        fail Invalid { why: "sector range outside volume" }
+    }
+    Extent { physical: at, bytes: size, clusters: 0, logical: 0 }
+}
+
+fn raw_command(fd: std.os.Fd, d: Layout, job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let region = raw_extent(d, job)?
+    if job.action == "hex" {
+        let data = read_exact(fd, region.physical, region.bytes)?
+        return hexdump(data.view_of(), region.physical)
+    }
+    extract(fd, [region], job.output)?
+    "Extracted ${region.bytes} raw bytes"
+}
