@@ -15,7 +15,8 @@ struct Catalog {
     dirs: u64 = 0,
     payload: u64 = 0,
     fragmented: u64 = 0,
-    long_slots: u64 = 0
+    long_slots: u64 = 0,
+    dir_budget: u64 = 8388608
 }
 
 struct Location {
@@ -69,20 +70,14 @@ fn catalog(fd: std.os.Fd, d: Layout, fat: [u8]) -> Catalog needs { std.sys.Fs } 
     let root = read_exact(fd, d.root * d.geo.sector, d.geo.root_slots * 32)?
     attach(mut book, mut seen, d, fat, Location {}, directory(root.view_of(), 0, 0)?)?
     let cursor: u64 = 0
-    let budget: u64 = 8388608
     while cursor < book.items.len() {
         let item = book.items[cursor]
         cursor += 1
         if !item.entry.directory { continue }
         let size = item.chain.ids.len() * unit(d)
-        if size > 2097152 || size > budget { fail Invalid { why: "subdirectory storage limit exceeded" } }
-        budget -= size
-        let buf = std.bytes.Bytes.with_capacity(size)
-        for id in item.chain.ids {
-            let start = cluster_sector(d, id) * d.geo.sector
-            let part = read_exact(fd, start, unit(d))?
-            buf.push_bytes(part.view_of())
-        }
+        if size > 2097152 || size > book.dir_budget { fail Invalid { why: "subdirectory storage limit exceeded" } }
+        book.dir_budget -= size
+        let buf = folder_bytes(fd, d, item.chain)?
         let folder = Location { path: item.path, depth: item.depth, first: item.entry.first }
         let children = directory(buf.view_of(), folder.first, item.parent)?
         attach(mut book, mut seen, d, fat, folder, children)?
