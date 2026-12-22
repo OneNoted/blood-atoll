@@ -43,3 +43,6 @@ run = "python3 tools/wide.py"
 
 [tasks.wide-edits]
 run = "python3 tools/wide_edits.py"
+
+[tasks.firmware]
+run = "python3 tools/firmware.py"
