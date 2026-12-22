@@ -1,0 +1,36 @@
+namespace atoll
+
+test "logical range crossing fragmentation keeps the first and last partial sectors" {
+    let item = packing_example().items[1]
+    let d = sample_disk(16, 30)
+    let ok = try {
+        let pieces = file_window(d, item, 501, 524)?
+        let report = range_report(d, pieces)?
+        pieces.len() == 2 && pieces[0].logical == 501 && pieces[0].bytes == 11 &&
+            pieces[1].logical == 512 && pieces[1].bytes == 513 && pieces[1].clusters == 2 &&
+            report.contains("501\t18933\t36\t501\t36\t11") && report.contains("512\t20480\t40\t0\t41\t513")
+    } catch { _ => false }
+    assert ok
+}
+
+test "last file byte is readable without its final sector slack" {
+    let item = packing_example().items[1]
+    let d = sample_disk(16, 30)
+    let ok = try {
+        let pieces = file_window(d, item, 1024, 1)?
+        pieces.len() == 1 && pieces[0].bytes == 1 && pieces[0].physical == 41 * 512
+    } catch { _ => false }
+    assert ok
+    let slack = try { let _ = file_window(d, item, 1024, 2)?; false } catch { _ => true }
+    let empty = try { let _ = file_window(d, item, 0, 0)?; false } catch { _ => true }
+    let high = try { let _ = file_window(d, item, 9, 9999999999)?; false } catch { _ => true }
+    assert empty && slack && high
+}
+
+test "range queries require files with absolute paths" {
+    assert request_ok(["range", "in", "/log", "10", "20", "out"])
+    assert !request_ok(["range", "in", "log", "10", "20"])
+    let dir = packing_example().items[0]
+    let reason = try { let _ = file_window(sample_disk(16, 30), dir, 0, 1)?; "" } catch { Invalid { why } => why }
+    assert reason.contains("expected a file")
+}

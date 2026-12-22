@@ -1,0 +1,46 @@
+namespace atoll
+
+fn file_window(d: Layout, item: Item, offset: u64, length: u64) -> Vec<Extent> fails { Invalid } {
+    let size = item.entry.size
+    if item.entry.directory { fail Invalid { why: "expected a file for range access" } }
+    if offset >= size || length == 0 || length > size - offset {
+        fail Invalid { why: "expected a nonempty interval inside $size bytes" }
+    }
+    let result: Vec<Extent> = []
+    let end = offset + length
+    let covered: u64 = 0
+    for run in extents(d, item.chain, size) {
+        let start = run.logical
+        let stop = run.logical + run.bytes
+        if start >= end { break }
+        if stop <= offset { continue }
+        if start < offset { start = offset }
+        if stop > end { stop = end }
+        let bytes = stop - start
+        let physical = run.physical + start - run.logical
+        let clusters = (start % unit(d) + bytes + unit(d) - 1) / unit(d)
+        result.push(Extent { logical: start, physical, bytes, clusters })
+        covered += bytes
+    }
+    if covered != length { fail Invalid { why: "requested interval is not fully allocated" } }
+    result
+}
+
+fn range_report(d: Layout, runs: Vec<Extent>) -> str fails { Invalid } {
+    let sector = d.geo.sector
+    let text = "file_offset\timage_offset\tfirst_sector\tsector_offset\tlast_sector\tbytes"
+    for run in runs {
+        let first = run.physical / sector
+        let last = (run.physical + run.bytes - 1) / sector
+        text.push("\n${run.logical}\t${run.physical}\t$first\t${run.physical % sector}\t$last\t${run.bytes}")
+        if text.len > 8388608 { fail Invalid { why: "range map exceeds 8 MiB, use a smaller interval" } }
+    }
+    text
+}
+
+fn range_command(fd: std.os.Fd, d: Layout, item: Item, job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let pieces = file_window(d, item, job.offset, job.count)?
+    if job.output == "" { return range_report(d, pieces)? }
+    extract(fd, pieces, job.output)?
+    "Extracted ${job.count} bytes from ${item.path} at offset ${job.offset}"
+}

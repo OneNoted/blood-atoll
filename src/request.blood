@@ -32,6 +32,14 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
     if action == "snapshot" || action == "view" {
         return snapshot_options(args, job)?
     }
+    if action == "range" && (args.len() == 5 || args.len() == 6) {
+        job.path = args[2]
+        if !job.path.starts_with("/") { fail Invalid { why: "expected an absolute path" } }
+        job.offset = decimal(args[3])?
+        job.count = decimal(args[4])?
+        if args.len() == 6 { job.output = args[5] }
+        return job
+    }
     if action == "boots" && args.len() <= 3 {
         if args.len() == 3 { job.offset = boot_address(args[2])? }
         return job

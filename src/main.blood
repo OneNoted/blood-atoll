@@ -27,6 +27,7 @@ fn usage() -> str {
     text.push("  map IMAGE [FIRST COUNT]  sector ownership as TSV\n")
     text.push("  sector IMAGE NUMBER      inspect a physical sector\n")
     text.push("  hex IMAGE NUMBER [OFFSET LENGTH]  dump bytes within a sector\n")
+    text.push("  range IMAGE /PATH OFFSET LENGTH [OUT]  map or extract file bytes\n")
     text.push("  slice IMAGE FIRST COUNT OUT       save raw sectors\n")
     text.push("  lost IMAGE             classify unreachable allocation chains\n")
     text.push("  rescue IMAGE FIRST_CLUSTER OUT  export one isolated chain, including slack\n")

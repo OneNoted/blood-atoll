@@ -94,6 +94,7 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
         return install(fd, disk, bytes, book, job)?
     }
     let item = locate(book, job.path)?
+    if action == "range" { return range_command(fd, disk, item, job)? }
     let size = item.entry.size
     if item.entry.directory {
         if action == "get" { fail Invalid { why: "cannot extract a directory" } }
