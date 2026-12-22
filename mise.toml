@@ -46,3 +46,6 @@ run = "python3 tools/wide_edits.py"
 
 [tasks.firmware]
 run = "python3 tools/firmware.py"
+
+[tasks.repack]
+run = "python3 tools/repack.py"
