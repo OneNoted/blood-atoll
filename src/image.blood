@@ -37,9 +37,10 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     defer { let _ = try std.sys.Fs.close(move fd) }
     let header = read_exact(fd, 0, 512)?
     let disk = boot(header.view_of(), length)?
-    if action == "info" { return "${describe(disk)}\n${identity(header.view_of())}" }
+    if action == "info" { return "${describe(disk)}\n${volume_identity(disk, header.view_of())}" }
     if action == "regions" { return region_table(disk) }
     if action == "hex" || action == "slice" { return raw_command(fd, disk, job)? }
+    if disk.bits == 32 { fail Invalid { why: "FAT32 supports geometry and raw reads only" } }
     let bytes = tables(fd, disk)?
     let space = count_space(disk, bytes.view_of())?
     if action == "space" { return space_report(disk, space) }

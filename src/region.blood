@@ -14,7 +14,7 @@ fn regions(disk: Layout) -> Vec<Region> {
         let start = g.reserved + copy_id * g.table
         list.push(Region { name: "fat${copy_id + 1}", start, count: g.table })
     }
-    list.push(Region { name: "root", start: disk.root, count: disk.data - disk.root })
+    if disk.bits != 32 { list.push(Region { name: "root", start: disk.root, count: disk.data - disk.root }) }
     let data = disk.clusters * g.group
     list.push(Region { name: "data", start: disk.data, count: data })
     let end = disk.data + data

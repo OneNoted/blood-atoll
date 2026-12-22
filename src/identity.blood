@@ -20,21 +20,30 @@ fn safe_field(data: [u8]) -> str {
     out
 }
 
+fn volume_identity(d: Layout, header: [u8]) -> str {
+    if d.bits == 32 { return identity_at(header, 66) }
+    identity(header)
+}
+
 fn identity(header: [u8]) -> str {
+    identity_at(header, 38)
+}
+
+fn identity_at(header: [u8], at: u64) -> str {
     let text = "OEM      ${safe_field(header[3..11])}"
     text.push("\nBIOS     ${word(header, 26)} heads, ${word(header, 24)} sectors/track")
-    if header[38] == 40 || header[38] == 41 {
-        let hi = "${hex_byte(header[42])}${hex_byte(header[41])}"
-        let lo = "${hex_byte(header[40])}${hex_byte(header[39])}"
+    if header[at] == 40 || header[at] == 41 {
+        let hi = "${hex_byte(header[at + 4])}${hex_byte(header[at + 3])}"
+        let lo = "${hex_byte(header[at + 2])}${hex_byte(header[at + 1])}"
         text.push("\nSerial   $hi-$lo")
     }
-    if header[38] == 41 { text.push("\nLabel    ${boot_label(header)}") }
+    if header[at] == 41 { text.push("\nLabel    ${boot_label(header[at + 5..at + 16])}") }
     text
 }
 
 fn label_notice(header: [u8], root: str) -> str {
     if header[38] != 41 { return "" }
-    let label = boot_label(header)
+    let label = boot_label(header[43..54])
     if label == "NO NAME" { label = "" }
     if label == root { return "" }
     "\nWarning: boot label disagrees with root directory"

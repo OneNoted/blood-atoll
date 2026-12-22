@@ -20,7 +20,6 @@ fn ascii_only(text: str) fails { Invalid } {
     }
 }
 
-fn boot_label(header: [u8]) -> str {
-    let raw = header[43..54]
+fn boot_label(raw: [u8]) -> str {
     try { short_field(raw, false, true, true)? } catch { _ => safe_field(raw) }
 }

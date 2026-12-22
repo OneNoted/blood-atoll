@@ -10,7 +10,10 @@ copy struct Geometry {
     root_slots: u64 = 224,
     sectors: u64 = 2880,
     media: u64 = 240,
-    table: u64 = 9
+    table: u64 = 9,
+    root_id: u64 = 0,
+    fsinfo: u64 = 0,
+    backup: u64 = 0
 }
 
 copy struct Layout {
@@ -35,7 +38,8 @@ fn layout(g: Geometry, length: u64) -> Layout fails { Invalid } {
         fail Invalid { why: "expected reserved sectors and one or two allocation tables" }
     }
     if g.media != 240 && g.media < 248 { fail Invalid { why: "unknown media descriptor" } }
-    if g.root_slots == 0 || g.table == 0 { fail Invalid { why: "expected FAT12 or FAT16 with a fixed root" } }
+    if g.table == 0 { fail Invalid { why: "missing allocation table size" } }
+    if g.root_slots == 0 { return wide_layout(g)? }
     if g.root_slots % (g.sector / 32) != 0 {
         fail Invalid { why: "root directory must fill whole sectors" }
     }
@@ -77,6 +81,15 @@ fn boot(bytes: [u8], length: u64) -> Layout fails { Invalid } {
         media: bytes[21].to_u64(),
         table: word(bytes, 22)
     }
+    if geo.table == 0 && geo.root_slots == 0 {
+        if word(bytes, 40) != 0 || word(bytes, 42) != 0 {
+            fail Invalid { why: "expected mirrored FAT32 version zero" }
+        }
+        geo.table = dword(bytes, 36)
+        geo.root_id = dword(bytes, 44)
+        geo.fsinfo = optional_sector(word(bytes, 48))
+        geo.backup = optional_sector(word(bytes, 50))
+    }
     layout(geo, length)?
 }
 
@@ -85,7 +98,13 @@ fn describe(disk: Layout) -> str {
     let out = "FAT${disk.bits}  ${g.sectors * g.sector} bytes\n"
     out.push("${g.sectors} sectors of ${g.sector} bytes\n")
     out.push("FAT      sector ${g.reserved}   ${g.copies} copies of ${g.table} sectors\n")
-    out.push("Root     sector ${disk.root}   ${g.root_slots} slots\n")
+    if disk.bits == 32 {
+        out.push("Root     cluster ${g.root_id}   first sector ${disk.root}\n")
+        if g.fsinfo != 0 { out.push("FSInfo   sector ${g.fsinfo}\n") }
+        if g.backup != 0 { out.push("Backup   sector ${g.backup}\n") }
+    } else {
+        out.push("Root     sector ${disk.root}   ${g.root_slots} slots\n")
+    }
     out.push("Data     sector ${disk.data}   ${disk.clusters} clusters of ${g.sector * g.group} bytes")
     out
 }

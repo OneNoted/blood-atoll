@@ -1,0 +1,27 @@
+namespace atoll
+
+fn optional_sector(n: u64) -> u64 {
+    if n == 65535 { return 0 }
+    n
+}
+
+fn wide_layout(g: Geometry) -> Layout fails { Invalid } {
+    if g.table * g.sector > 1048576 { fail Invalid { why: "FAT32 table exceeds 1 MiB" } }
+    let data = g.reserved + g.copies * g.table
+    if data >= g.sectors { fail Invalid { why: "no data sectors" } }
+    let clusters = (g.sectors - data) / g.group
+    if clusters < 65525 || clusters > 262142 {
+        fail Invalid { why: "supported FAT32 volumes have 65525 to 262142 clusters" }
+    }
+    if (clusters + 2) * 4 > g.table * g.sector {
+        fail Invalid { why: "FAT32 table cannot address all data clusters" }
+    }
+    if g.root_id < 2 || g.root_id >= clusters + 2 {
+        fail Invalid { why: "FAT32 root cluster outside data area" }
+    }
+    if g.fsinfo >= g.reserved || g.backup >= g.reserved || (g.fsinfo != 0 && g.fsinfo == g.backup) {
+        fail Invalid { why: "invalid FAT32 reserved metadata sectors" }
+    }
+    let root = data + (g.root_id - 2) * g.group
+    Layout { geo: g, bits: 32, root, data, clusters }
+}
