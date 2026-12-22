@@ -5,6 +5,18 @@ struct Folder {
     raw: std.bytes.Bytes
 }
 
+fn folder_id(d: Layout, chain: Chain) -> u64 {
+    let first = first_id(chain)
+    if d.bits == 32 && first == d.geo.root_id { return 0 }
+    first
+}
+
+fn open_folder(fd: std.os.Fd, d: Layout, book: Catalog, parent: Chain) -> Folder needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
+    let chain = if parent.ids.len() == 0 { book.root_chain } else { parent }
+    let raw = folder_bytes(fd, d, chain)?
+    Folder { chain, raw }
+}
+
 fn folder_bytes(fd: std.os.Fd, d: Layout, chain: Chain) -> std.bytes.Bytes needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     if chain.ids.len() == 0 { return read_exact(fd, d.root * d.geo.sector, d.geo.root_slots * 32)? }
     let size = chain.ids.len() * unit(d)
@@ -58,7 +70,8 @@ fn extend_folder(mut folder: Folder, d: Layout, mut fat: std.bytes.Bytes, extra:
     if folder.chain.ids.len() == 0 { fail Invalid { why: "fixed root directory is full" } }
     let count = (extra + unit(d) - 1) / unit(d)
     let added = count * unit(d)
-    if added > budget || added + folder.raw.len() > 2097152 {
+    if added + folder.raw.len() > 2097152 { fail Invalid { why: "directory exceeds 2 MiB" } }
+    if added > budget && folder_id(d, folder.chain) != 0 {
         fail Invalid { why: "subdirectory storage limit exceeded" }
     }
     let path = allocate(d, mut fat, count)?

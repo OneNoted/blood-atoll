@@ -36,15 +36,13 @@ fn relocate(fd: std.os.Fd, d: Layout, fat: std.bytes.Bytes, book: Catalog, job: 
     check_destination(book, item, dest)?
     let next = first_id(dest.parent)
     let name = choose_name(book, next, dest.name)?
-    let raw = folder_bytes(fd, d, origin.parent)?
-    let sequence = renamed_record(raw.view_of(), item.entry.slot, name)?
-    let folder = Folder { chain: origin.parent, raw }
+    let folder = open_folder(fd, d, book, origin.parent)?
+    let sequence = renamed_record(folder.raw.view_of(), item.entry.slot, name)?
     tombstone(mut folder, item.entry)
     let changes = Changes {}
     if next != item.parent {
         patch_folder(mut changes, d, folder)
-        let data = folder_bytes(fd, d, dest.parent)?
-        folder = Folder { chain: dest.parent, raw: data }
+        folder = open_folder(fd, d, book, dest.parent)?
         if item.entry.directory {
             let at = cluster_sector(d, item.entry.first) * d.geo.sector + 32
             let link = read_exact(fd, at, 32)?

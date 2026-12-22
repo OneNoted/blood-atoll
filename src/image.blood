@@ -57,8 +57,8 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
         return "${summary(book)}${label_warning(header.view_of(), book.label, start)}$advice"
     }
     if action == "fit" { return fit_report(disk, bytes.view_of(), job.count)? }
-    if disk.bits == 32 && action != "get" && action != "extents" {
-        fail Invalid { why: "FAT32 volumes are read-only" }
+    if disk.bits == 32 && action == "volume" {
+        fail Invalid { why: "FAT32 volume identity changes unsupported" }
     }
     if action == "volume" { return volume_edit(fd, disk, header, job)? }
     if action == "set" { return set_metadata(fd, disk, book, job)? }

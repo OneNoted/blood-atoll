@@ -35,7 +35,7 @@ fn add_entry(d: Layout, fat: std.bytes.Bytes, folder: Folder, name: ShortName, d
     if dir {
         if room < unit(d) { fail Invalid { why: "subdirectory storage limit exceeded" } }
         room -= unit(d)
-        let raw = dot_records(first, first_id(parent.chain))
+        let raw = dot_records(first, folder_id(d, parent.chain))
         let start = cluster_sector(d, first) * d.geo.sector
         changes.patches.push(Patch { start, size: unit(d), literal: raw })
     } else {
@@ -50,8 +50,7 @@ fn add_entry(d: Layout, fat: std.bytes.Bytes, folder: Folder, name: ShortName, d
 
 fn install(fd: std.os.Fd, d: Layout, fat: std.bytes.Bytes, book: Catalog, job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let dest = target(book, job.path)?
-    let raw = folder_bytes(fd, d, dest.parent)?
-    let folder = Folder { chain: dest.parent, raw }
+    let folder = open_folder(fd, d, book, dest.parent)?
     let length = d.geo.sectors * d.geo.sector
     if job.source == "" {
         let changes = plan_edit(d, fat, folder, dest.name, book, job, 0)?

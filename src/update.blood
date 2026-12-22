@@ -35,7 +35,7 @@ fn plan_edit(d: Layout, fat: std.bytes.Bytes, folder: Folder, leaf: str, book: C
     if job.action == "put" || job.action == "mkdir" {
         if book.items.len() >= 8192 { fail Invalid { why: "entry limit reached" } }
         if item_index(book, job.path) < book.items.len() { fail Invalid { why: "volume path already exists" } }
-        let name = choose_name(book, first_id(folder.chain), leaf)?
+        let name = choose_name(book, folder_id(d, folder.chain), leaf)?
         return add_entry(d, fat, folder, name, job.action == "mkdir", size, book.dir_budget)?
     }
     let item = locate(book, job.path)?
