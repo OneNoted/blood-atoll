@@ -31,3 +31,6 @@ run = "python3 tools/names.py"
 
 [tasks.metadata]
 run = "python3 tools/metadata.py"
+
+[tasks.maps]
+run = "python3 tools/maps.py"
