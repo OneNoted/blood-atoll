@@ -16,7 +16,8 @@ struct Request {
     profile_args: Vec<str> = [],
     files_only: bool = false,
     table_number: u64 = 0,
-    boot_source: bool = false
+    boot_source: bool = false,
+    repair_hints: bool = false
 }
 
 fn request(args: Vec<str>) -> Request fails { Invalid } {

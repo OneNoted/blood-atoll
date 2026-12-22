@@ -39,6 +39,7 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     if action == "regions" { return region_table(disk) }
     if action == "hex" || action == "slice" { return raw_command(fd, disk, job)? }
     if action == "audit" { return audit(fd, disk, header.view_of())? }
+    if job.repair_hints { return restore_hints(fd, disk, header.view_of(), job.output)? }
     if action == "restore" { return restore_table(fd, disk, header.view_of(), job)? }
     let bytes = tables(fd, disk)?
     let space = count_space(disk, bytes.view_of())?
