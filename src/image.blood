@@ -43,6 +43,7 @@ fn inspect(job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.Io
     let space = count_space(disk, bytes.view_of())?
     if action == "space" { return space_report(disk, space) }
     let book = catalog(fd, disk, bytes.view_of())?
+    if action == "map" || action == "sector" { return map_report(disk, bytes.view_of(), book, job)? }
     if action == "tree" { return tree(book) }
     if action == "inventory" { return inventory(disk, book) }
     if action == "stat" { return details(disk, book, locate(book, job.path)?)? }

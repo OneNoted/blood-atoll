@@ -13,6 +13,8 @@ fn usage() -> str {
     text.push("  set IMAGE /PATH OUT [--attr=+RHS-A] [--at=YYYY-MM-DDTHH:MM:SS.cc]\n")
     text.push("  stat IMAGE /PATH       inspect timestamps and storage\n")
     text.push("  inventory IMAGE        list attributes and dates as TSV\n")
+    text.push("  map IMAGE [FIRST COUNT]  sector ownership as TSV\n")
+    text.push("  sector IMAGE NUMBER      inspect a physical sector\n")
     text.push("  regions IMAGE          show sector ranges as TSV\n")
     text.push("  info IMAGE   inspect FAT12/16 geometry\n  space IMAGE  verify tables and count allocated clusters\n  tree IMAGE   list paths, aliases and extents as TSV\n  check IMAGE  verify active chains and directory links\n  extents IMAGE /PATH  map logical offsets to disk sectors\n  get IMAGE /PATH OUT  copy a file to a new host file\n\nUse a regular unpartitioned image file up to 512 MiB.\n")
     text.push("Profiles: floppy:KIB or fat16:MIB (4..512)\n")

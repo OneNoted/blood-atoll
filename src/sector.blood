@@ -1,0 +1,81 @@
+namespace atoll
+
+fn sector_query(mut job: Request, args: Vec<str>) fails { Invalid } {
+    if job.action == "map" && args.len() == 2 { return }
+    if job.action == "map" && args.len() == 4 {
+        job.sector = decimal(args[2])?
+        job.count = decimal(args[3])?
+        if job.count == 0 { fail Invalid { why: "sector count must be positive" } }
+        return
+    }
+    if job.action == "sector" && args.len() == 3 {
+        job.sector = decimal(args[2])?
+        job.count = 1
+        return
+    }
+    fail Invalid { why: usage() }
+}
+
+fn clipped(span: Span, first: u64, end: u64, sector: u64) -> Span {
+    let result = span
+    if first > result.start { result.start = first }
+    let limit = span.start + span.count
+    if end < limit { limit = end }
+    result.count = limit - result.start
+    let shift = (result.start - span.start) * sector
+    result.logical += shift
+    if shift >= span.bytes { result.bytes = 0 }
+    else { result.bytes = span.bytes - shift }
+    if result.bytes > result.count * sector { result.bytes = result.count * sector }
+    result
+}
+
+fn span_table(d: Layout, book: Catalog, spans: Vec<Span>, first: u64, count: u64) -> str fails { Invalid } {
+    let end = if count == 0 { d.geo.sectors } else { first + count }
+    if end > d.geo.sectors || first >= end { fail Invalid { why: "sector range outside volume" } }
+    let text = "first_sector\tlast_sector\tsectors\tkind\tlogical_offset\tbytes_used\tpath"
+    for span in spans {
+        if span.start >= end { break }
+        if span.start + span.count <= first { continue }
+        let row = clipped(span, first, end, d.geo.sector)
+        text.push("\n${row.start}\t${row.start + row.count - 1}\t${row.count}\t${row.kind}")
+        if row.kind == "file" || row.kind == "dir" {
+            text.push("\t${row.logical}\t${row.bytes}\t${book.items[row.owner].path}")
+        } else { text.push("\t-\t-\t-") }
+        if text.len > 8388608 { fail Invalid { why: "map exceeds 8 MiB, use a smaller sector range" } }
+    }
+    text
+}
+
+fn fat_coverage(d: Layout, relative: u64) -> str {
+    let start = relative * d.geo.sector * 8 / d.bits
+    let end = ((relative + 1) * d.geo.sector * 8 - 1) / d.bits
+    if start >= d.clusters + 2 { return "Table padding" }
+    if end >= d.clusters + 2 { end = d.clusters + 1 }
+    "FAT entries $start through $end"
+}
+
+fn sector_report(d: Layout, book: Catalog, span: Span, number: u64) -> str {
+    let b = d.geo.sector
+    let row = clipped(span, number, number + 1, b)
+    let out = "Sector $number   image bytes ${number * b} through ${(number + 1) * b - 1}"
+    out.push("\nRegion ${row.kind}   sectors ${span.start} through ${span.start + span.count - 1}")
+    if number >= d.data && row.kind != "tail" {
+        out.push("\nCluster ${2 + (number - d.data) / d.geo.group}   sector offset ${(number - d.data) % d.geo.group}")
+    }
+    if row.kind == "dir" || row.kind == "file" { out.push("\nOwner ${book.items[row.owner].path}") }
+    if row.kind.starts_with("fat") {
+        out.push("\n${fat_coverage(d, number - span.start)}")
+    } else if row.kind == "dir" || row.kind == "root" {
+        out.push("\nDirectory slots ${row.logical / 32} through ${(row.logical + b) / 32 - 1}")
+    } else if row.kind == "file" {
+        out.push("\nFile offset ${row.logical}   ${row.bytes} payload bytes, ${b - row.bytes} slack bytes")
+    }
+    out
+}
+
+fn map_report(d: Layout, fat: [u8], book: Catalog, job: Request) -> str fails { Invalid } {
+    let spans = sector_map(d, fat, book)?
+    if job.action == "map" { return span_table(d, book, spans, job.sector, job.count)? }
+    sector_report(d, book, containing(spans, job.sector)?, job.sector)
+}
