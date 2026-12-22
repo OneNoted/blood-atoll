@@ -8,7 +8,7 @@ from pathlib import Path
 
 def run(*args, expected=0):
     result = subprocess.run(
-        args, capture_output=True, env=dict(os.environ, LC_ALL="C", MTOOLSRC="/dev/null")
+        args, capture_output=True, env=dict(os.environ, LC_ALL="C.UTF-8", MTOOLSRC="/dev/null")
     )
     if result.returncode != expected:
         raise AssertionError((args, result.returncode, result.stdout[:512], result.stderr[:512]))

@@ -25,3 +25,6 @@ run = "python3 tools/formats.py"
 
 [tasks.edits]
 run = "python3 tools/edits.py"
+
+[tasks.names]
+run = "python3 tools/names.py"
