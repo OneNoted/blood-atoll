@@ -19,3 +19,6 @@ run = "transfusion run --"
 
 [tasks.interop]
 run = "python3 tools/interop.py"
+
+[tasks.formats]
+run = "python3 tools/formats.py"
