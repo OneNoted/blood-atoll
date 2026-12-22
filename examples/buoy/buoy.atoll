@@ -1,0 +1,8 @@
+volume	floppy:1440	--label=BUOY 07	--id=0007A004
+time	2024-06-30T06:02:09.10
+dir	/station
+file	station.ini	/station/Channel settings.ini	+R
+file	calibration.csv	/station/Calibration table.csv
+pin	64	frame.txt	/START.TXT	+RS-A
+bad	120	2
+dir	/log

@@ -1,0 +1,4 @@
+channel,unit,raw_low,raw_high,scale_low,scale_high
+temperature,degC,230,3790,-5,40
+pressure,hPa,390,3710,960,1040
+level,mm,200,3870,0,1200

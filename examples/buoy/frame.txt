@@ -1,0 +1,6 @@
+BUOY/1
+station=07
+sector_bytes=512
+configuration=/station/Channel settings.ini
+calibration=/station/Calibration table.csv
+samples=/log
