@@ -49,3 +49,6 @@ run = "python3 tools/firmware.py"
 
 [tasks.repack]
 run = "python3 tools/repack.py"
+
+[tasks.recovery]
+run = "python3 tools/recovery.py"
