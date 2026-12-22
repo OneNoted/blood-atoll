@@ -1,0 +1,51 @@
+namespace atoll
+
+test "floppy profiles match expected root and FAT boundaries" {
+    let sizes = [360u64, 720, 1200, 1440, 2880]
+    let tables = [2u64, 3, 7, 9, 9]
+    let starts = [12u64, 14, 29, 33, 33]
+    for i: u64 in 0..sizes.len() {
+        let valid = try {
+            let plan = floppy(sizes[i])?
+            let d = plan.disk
+            let tracks = d.geo.sectors / (plan.track * plan.heads)
+            d.bits == 12 && d.data == starts[i] && d.geo.table == tables[i] && (tracks == 40 || tracks == 80)
+        } catch { _ => false }
+        assert valid
+    }
+}
+
+test "all default whole MiB sizes have minimal aligned tables" {
+    for mib: u64 in 4..513 {
+        let valid = try {
+            let d = fat16(mib, FormatOptions {})?.disk
+            let g = d.geo
+            let minimal = g.table == 8 || !table_fits(g, 16, g.table - 8)
+            minimal && table_fits(g, 16, g.table) && d.data % 8 == 0 && d.bits == 16 && d.clusters < 32768
+        } catch { _ => false }
+        assert valid
+    }
+}
+
+fn fat16_error(mib: u64, opt: FormatOptions) -> str {
+    try { let _ = fat16(mib, opt)?; "" } catch { Invalid { why } => why }
+}
+
+test "formatting refuses thresholds that change FAT variant" {
+    assert fat16_error(4, FormatOptions { cluster: 1024 }).contains("FAT16")
+    assert fat16_error(512, FormatOptions { cluster: 512 }).contains("cluster count")
+    assert fat16_error(512, FormatOptions { cluster: 8192 }) == ""
+    assert fat16_error(100, FormatOptions { slots: 32 }).contains("slots")
+    assert fat16_error(8, FormatOptions { alignment: 3 }).contains("alignment")
+    assert fat16_error(8, FormatOptions { cluster: 1000 }).contains("cluster bytes")
+    assert fat16_error(513, FormatOptions {}).contains("capacity")
+}
+
+test "aligned root expansion consumes whole allocation units" {
+    let valid = try {
+        let a = fat16(64, FormatOptions { alignment: 32, cluster: 4096 })?.disk
+        let b = fat16(64, FormatOptions { alignment: 32, cluster: 4096, slots: 1024 })?.disk
+        b.data % 32 == 0 && b.root == a.root && b.clusters + 4 == a.clusters
+    } catch { _ => false }
+    assert valid
+}

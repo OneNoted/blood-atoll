@@ -1,0 +1,86 @@
+namespace atoll
+
+copy struct Plan {
+    disk: Layout,
+    heads: u64,
+    track: u64,
+    drive: u8
+}
+
+copy struct FormatOptions {
+    cluster: u64 = 0,
+    alignment: u64 = 8,
+    slots: u64 = 512
+}
+
+fn table_fits(g: Geometry, bits: u64, size: u64) -> bool {
+    let first = g.reserved + g.copies * size + g.root_slots / (g.sector / 32)
+    if first >= g.sectors { return true }
+    let count = (g.sectors - first) / g.group
+    size * g.sector * 8 >= (count + 2) * bits
+}
+
+fn solve(g: Geometry, bits: u64, alignment: u64) -> Layout fails { Invalid } {
+    let low: u64 = 1
+    let high: u64 = 65535 / alignment
+    while low < high {
+        let middle = (low + high) / 2
+        if table_fits(g, bits, middle * alignment) { high = middle }
+        else { low = middle + 1 }
+    }
+    let solved = g
+    solved.table = low * alignment
+    let d = layout(solved, solved.sectors * solved.sector)?
+    if d.bits != bits || d.clusters + 2 > reserved_start(bits) {
+        fail Invalid { why: "cluster count does not fit FAT$bits, change cluster size" }
+    }
+    d
+}
+
+fn floppy(kib: u64) -> Plan fails { Invalid } {
+    let g = Geometry {}
+    let track: u64 = 18
+    if kib == 360 || kib == 720 {
+        g.group = 2
+        g.root_slots = 112
+        g.media = if kib == 360 { 253u64 } else { 249u64 }
+        track = 9
+    } else if kib == 1200 {
+        track = 15
+        g.media = 249
+    } else if kib == 2880 {
+        track = 36
+        g.group = 2
+    } else if kib != 1440 {
+        fail Invalid { why: "floppy sizes in KiB: 360, 720, 1200, 1440, 2880" }
+    }
+    g.sectors = kib * 2
+    Plan { disk: solve(g, 12, 1)?, heads: 2, track, drive: 0 }
+}
+
+fn fat16(mib: u64, opt: FormatOptions) -> Plan fails { Invalid } {
+    if mib < 4 || mib > 512 { fail Invalid { why: "FAT16 capacity must be 4 to 512 MiB" } }
+    let align = opt.alignment
+    if align == 0 || align > 32 || (align & (align - 1)) != 0 {
+        fail Invalid { why: "alignment must be a power of two from 1 to 32 sectors" }
+    }
+    if opt.slots == 0 || opt.slots > 8192 || opt.slots % (16 * align) != 0 {
+        fail Invalid { why: "root slots must fill aligned blocks and fit in 8192 entries" }
+    }
+    let size = opt.cluster
+    if size == 0 {
+        size = 512
+        while size * 32768 < mib * 1048576 { size *= 2 }
+    }
+    if size < 512 || size > 32768 || (size & (size - 1)) != 0 {
+        fail Invalid { why: "cluster bytes must be a power of two from 512 to 32768" }
+    }
+    let g = Geometry {
+        group: size / 512,
+        sectors: mib * 2048,
+        media: 248,
+        reserved: align,
+        root_slots: opt.slots
+    }
+    Plan { disk: solve(g, 16, align)?, track: 32, heads: 64, drive: 128 }
+}
