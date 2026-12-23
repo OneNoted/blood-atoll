@@ -1,0 +1,5 @@
+Package {
+    name: "atoll.wasm"
+    deps: [Dep { name: "atoll" }]
+    ffi: Ffi { symbols: ["atoll_*"] }
+}

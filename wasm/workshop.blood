@@ -1,0 +1,150 @@
+namespace atoll.wasm
+
+pub const ANY_PARTITION: u32 = 0xffff_ffff
+
+@derive(std.Json, Copy)
+pub struct Slot {
+    pub slot: u64
+    pub start: u64
+    pub bytes: u64
+    pub width: Option<u64>
+}
+
+@derive(std.Json)
+pub struct Survey {
+    pub partitions: Vec<Slot> = []
+    pub slot: u64 = 0
+    pub start: u64 = 0
+    pub volume: Option<atoll.Snapshot> = .None
+    pub error: Option<str> = .None
+}
+
+pub fn survey(image: [u8], partition: u32) -> Survey {
+    let found = Survey {}
+    if (try atoll.Geometry.read(image)).is_err() {
+        let slots = (try atoll.partitions(image)).ok() ?? []
+        found.partitions = [slot_of(image, slot) for slot in slots]
+    }
+    try {
+        let place = atoll.locate(image, chosen(partition))?
+        found.slot = place.slot
+        found.start = place.start
+        found.volume = .Some(open(image[place.start..place.end()])?.snapshot(.Nothing)?)
+    } catch { cause => { found.error = .Some("$cause") } }
+    found
+}
+
+priv fn chosen(partition: u32) -> Option<u64> { if partition == ANY_PARTITION { .None } else { .Some(partition.to_u64()) } }
+
+priv fn slot_of(image: [u8], partition: atoll.Partition) -> Slot {
+    let geometry = (try atoll.Geometry.read(image[partition.start..partition.end()])).ok()
+    let width: Option<u64> = if geometry is .Some(g) { .Some(g.width.bits()) } else { .None }
+    Slot { slot: partition.slot, start: partition.start, bytes: partition.bytes, width }
+}
+
+priv fn open(volume: [u8]) -> atoll.Volume fails { atoll.Error } { atoll.Volume.open(volume) catch { cause => fail .Boot(cause) } }
+
+pub fn read(image: [u8], partition: u32, path: str) -> Vec<u8> fails { atoll.Error } {
+    let place = atoll.locate(image, chosen(partition))?
+    let volume = open(image[place.start..place.end()])?
+    volume.content(volume.entry(path)?)
+}
+
+@derive(std.Json)
+@std.Json(tag: "edit", rename_all: "snake_case")
+pub enum Edit {
+    Put { path: str, replace: bool }
+    MakeFolder { path: str }
+    Remove { path: str }
+    Move { path: str, to: str }
+    Set { path: str, attributes: Option<str>, at: Option<str> }
+    Label { label: str }
+    RepairTable { trusted: u64 }
+    RepairBoot { trusted: u64 }
+    RepairCounts
+    Reconnect { path: str }
+}
+
+@derive(std.Json)
+pub struct Outcome { pub changed: u64 = 0, pub error: Option<str> = .None }
+
+priv fn refused(message: str) -> Outcome { Outcome { error: .Some(message.clone()) } }
+
+pub fn edit(mut image: [u8], partition: u32, request: [u8], content: [u8]) -> Outcome {
+    let asked: Edit = std.json.decode_bytes(request) catch { std.json.Bad { .. } => return refused("this is not an edit") }
+    let start: u64 = 0
+    let planned = try {
+        let place = atoll.locate(image, chosen(partition))?
+        start = place.start
+        plan(image[place.start..place.end()], asked, content)?
+    }
+    match move planned {
+        .Err(cause) => refused("$cause"),
+        .Ok(draft) => {
+            draft.apply(mut image[start..])
+            let changed: u64 = 0
+            for write in draft.writes { changed += write.bytes.len() }
+            Outcome { changed }
+        },
+    }
+}
+
+priv fn plan(bytes: [u8], asked: Edit, content: [u8]) -> atoll.Draft fails { atoll.Error } {
+    match asked {
+        .Put { path, replace } => open(bytes)?.put(path, content, if replace { .Replace } else { .Add })?,
+        .MakeFolder(path) => open(bytes)?.make_folder(path)?,
+        .Remove(path) => open(bytes)?.remove(path)?,
+        .Move { path, to } => open(bytes)?.move_entry(path, to)?,
+        .Set { path, attributes, at } => open(bytes)?.set(path, change_of(attributes)?, stamp_of(at)?)?,
+        .Label(label) => open(bytes)?.identify(if label == "" { .Clear } else { .Set(label_of(label)?) }, .None)?,
+        .Reconnect(path) => open(bytes)?.reconnect(path)?,
+        .RepairTable(trusted) => atoll.repair(bytes, .Table(if trusted == 2 { .Second } else { .First }))?,
+        .RepairBoot(trusted) => atoll.repair(bytes, .Boot(trusted))?,
+        .RepairCounts => atoll.repair(bytes, .Counts)?,
+    }
+}
+
+priv fn change_of(attributes: Option<str>) -> atoll.AttributeChange fails { atoll.Error } {
+    let .Some(text) = attributes else { return atoll.AttributeChange {} }
+    atoll.AttributeChange.parse(text) catch { _ => fail .BadAttributes(text.clone()) }
+}
+
+priv fn stamp_of(at: Option<str>) -> Option<atoll.Stamp> fails { atoll.Error } {
+    let .Some(text) = at else { return .None }
+    .Some(atoll.Stamp.parse(text) catch { _ => fail .BadStamp(text.clone()) })
+}
+
+priv fn label_of(text: str) -> atoll.Label fails { atoll.Error } {
+    atoll.Label.parse(text) catch { cause => fail .Name { name: text.clone(), cause } }
+}
+
+@derive(std.Json)
+pub struct Blank { pub profile: str, pub label: str, pub serial: Option<str> }
+
+pub fn blank_bytes(profile: str) -> u64 {
+    if (try { atoll.Profile.parse(profile)?.plan(atoll.Tuning {})? }) is .Ok(plan) { plan.geometry.bytes() } else { 0 }
+}
+
+pub fn format(mut image: [u8], request: [u8]) -> Outcome {
+    let asked: Blank = std.json.decode_bytes(request) catch { std.json.Bad { .. } => return refused("this is not a volume to format") }
+    let plan = try { atoll.Profile.parse(asked.profile)?.plan(atoll.Tuning {})? } catch { cause => return refused("$cause") }
+    if image.len() != plan.geometry.bytes() { return refused("the image needs ${plan.geometry.bytes()} bytes") }
+    let blank = atoll.Blank { plan }
+    if asked.label != "" { blank.label = .Some(atoll.Label.parse(asked.label) catch { cause => return refused("$cause") }) }
+    if asked.serial is .Some(text) { blank.serial = atoll.parse_serial(text) catch { atoll.BadSerial { .. } => return refused("a serial number has 8 hexadecimal digits") } }
+    std.slice.fill(mut image, 0)
+    blank.draft().apply(mut image)
+    Outcome { changed: image.len() }
+}
+
+@derive(std.Json)
+pub struct Comparison { pub differences: Vec<str> = [], pub error: Option<str> = .None }
+
+pub fn compare(first: [u8], second: [u8]) -> Comparison {
+    try {
+        let a = atoll.locate(first, .None)?
+        let b = atoll.locate(second, .None)?
+        let found = atoll.compare(open(first[a.start..a.end()])?, open(second[b.start..b.end()])?, .Everything)
+        Comparison { differences: ["$difference" for difference in found] }
+    } catch { cause => Comparison { error: .Some("$cause") } }
+}

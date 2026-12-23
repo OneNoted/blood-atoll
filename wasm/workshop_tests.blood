@@ -1,0 +1,44 @@
+namespace atoll.wasm
+
+priv fn blank() -> Vec<u8> {
+    let image = Vec.zeroed_u8(blank_bytes("floppy:720"))
+    let _ = format(mut image, "{\"profile\":\"floppy:720\",\"label\":\"PAGE\",\"serial\":null}")
+    image
+}
+
+priv fn edited(mut image: Vec<u8>, request: str, content: [u8]) -> str {
+    let outcome = edit(mut image, ANY_PARTITION, request, content)
+    outcome.error ?? "${outcome.changed > 0}"
+}
+
+test "an image is made, filled and read without files" {
+    let image = blank()
+    assert edited(mut image, "{\"edit\":\"make_folder\",\"path\":\"/docs\"}", []) == "true"
+    assert edited(mut image, "{\"edit\":\"put\",\"path\":\"/docs/Hello.txt\",\"replace\":false}", b"hello") == "true"
+    assert edited(mut image, "{\"edit\":\"move\",\"path\":\"/docs/Hello.txt\",\"to\":\"/hi\"}", []) == "true"
+    assert edited(mut image, "{\"edit\":\"set\",\"path\":\"/hi\",\"attributes\":\"+R\",\"at\":\"2024-02-29T11:03:05\"}", []) == "true"
+    assert read(image, ANY_PARTITION, "/HI")? == b"hello".to_vec()
+    let volume = survey(image, ANY_PARTITION).volume.get()?
+    assert volume.label == "PAGE" && [entry.path.clone() for entry in volume.entries] == ["/docs", "/hi"] && volume.entries[1].flags == "R----A"
+}
+
+test "refusals are answers, and leave the image alone" {
+    let image = blank()
+    let before = image.clone()
+    assert edited(mut image, "{\"edit\":\"remove\",\"path\":\"/x\"}", []) == "there is no /x"
+    assert edited(mut image, "{\"edit\":\"explode\"}", []) == "this is not an edit" && edited(mut image, "", []) == "this is not an edit"
+    assert edited(mut image, "{\"edit\":\"set\",\"path\":\"/x\",\"attributes\":\"R\",\"at\":null}", []).contains("is no change of R, H, S and A")
+    assert edited(mut image, "{\"edit\":\"repair_table\",\"trusted\":2}", []).starts_with("nothing to repair")
+    assert image == before
+    assert survey([], ANY_PARTITION).error is .Some(_) && blank_bytes("floppy:1") == 0
+    assert format(mut image, "{\"profile\":\"floppy:360\",\"label\":\"\",\"serial\":null}").error == .Some("the image needs 368640 bytes")
+}
+
+test "two images are compared" {
+    let a = blank()
+    let b = blank()
+    assert compare(a, b).differences.is_empty()
+    let _ = edited(mut b, "{\"edit\":\"label\",\"label\":\"OTHER\"}", [])
+    assert compare(a, b).differences == ["label: \"PAGE\" and \"OTHER\""]
+    assert compare(a, []).error is .Some(_)
+}

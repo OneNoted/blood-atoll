@@ -1,0 +1,31 @@
+namespace atoll.wasm
+
+priv fn answer<T: std.Json>(value: T, mut reply: [u8]) -> u32 { hand_over(std.json.encode(value), mut reply) }
+
+priv fn hand_over(bytes: [u8], mut reply: [u8]) -> u32 {
+    if bytes.len() <= reply.len() { let _ = std.slice.copy_from(mut reply[..bytes.len()], bytes) }
+    bytes.len().to_u32()
+}
+
+@export("atoll_survey")
+pub fn atoll_survey(image: [u8], partition: u32, mut reply: [u8]) -> u32 { answer(survey(image, partition), mut reply) }
+
+@export("atoll_read")
+pub fn atoll_read(image: [u8], partition: u32, path: [u8], mut content: [u8]) -> u32 {
+    let name = std.text.from_utf8_lossy(path)
+    if (try read(image, partition, name)) is .Ok(bytes) { hand_over(bytes, mut content) } else { std.u32.MAX }
+}
+
+@export("atoll_edit")
+pub fn atoll_edit(mut image: [u8], partition: u32, request: [u8], content: [u8], mut reply: [u8]) -> u32 {
+    answer(edit(mut image, partition, request, content), mut reply)
+}
+
+@export("atoll_blank_bytes")
+pub fn atoll_blank_bytes(profile: [u8]) -> u32 { blank_bytes(std.text.from_utf8_lossy(profile)).to_u32() }
+
+@export("atoll_format")
+pub fn atoll_format(mut image: [u8], request: [u8], mut reply: [u8]) -> u32 { answer(format(mut image, request), mut reply) }
+
+@export("atoll_compare")
+pub fn atoll_compare(first: [u8], second: [u8], mut reply: [u8]) -> u32 { answer(compare(first, second), mut reply) }
