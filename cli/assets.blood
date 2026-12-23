@@ -1,0 +1,775 @@
+namespace atoll.cli
+
+pub const FRAME: str = r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Atoll · Volume explorer</title>
+<style>@@STYLE@@</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 42 36" aria-hidden="true">
+      <path d="M3 19 13 3h16l10 16-10 14H13zM10 19l7-10h8l7 10-7 8h-8z" fill="none" stroke="currentColor" stroke-width="2.5"/>
+      <path fill="currentColor" d="M16 19l5-7 5 7-5 5z"/>
+    </svg>
+    ATOLL
+  </div>
+  <span class="subtitle">Volume explorer</span>
+  <span class="mode" id="mode"></span>
+</header>
+<main>
+  <section class="summary" aria-label="Volume summary">
+    <div>
+      <h1 id="label"></h1>
+      <p class="identity" id="identity"></p>
+    </div>
+    <dl id="metrics"></dl>
+  </section>
+  <ul id="problems" aria-label="Problems" hidden></ul>
+  <div class="layout">
+    <aside class="card">
+      <div class="row heading"><h2>Entries</h2><span class="count" id="count"></span></div>
+      <div class="search">
+        <label for="query" class="visually-hidden">Search path or alias</label>
+        <input id="query" type="search" autocapitalize="off" autocomplete="off" placeholder="Search path or alias">
+        <select id="filter" aria-label="Filter entries">
+          <option value="all">All</option>
+          <option value="included">Included</option>
+          <option value="split">Split</option>
+          <option value="hidden">Hidden</option>
+          <option value="readonly">Read-only</option>
+          <option value="empty">Empty</option>
+        </select>
+      </div>
+      <nav id="entries" aria-label="Volume paths"></nav>
+      <div class="row pages" id="pages">
+        <button id="older" aria-label="Previous file list page">←</button>
+        <span id="results"></span>
+        <button id="newer" aria-label="Next file list page">→</button>
+      </div>
+      <section class="geometry">
+        <h3>Volume layout</h3>
+        <dl id="geometry"></dl>
+      </section>
+    </aside>
+    <div class="workspace">
+      <section class="chart card" aria-label="Sector map">
+        <div class="row chart-head">
+          <h2>Sector map</h2>
+          <button id="browse">Browse entries</button>
+          <div class="row controls">
+            <label for="go">Go to</label>
+            <input id="go" type="number" step="1" min="0" aria-label="Go to sector">
+            <button id="back" aria-label="Previous block">←</button>
+            <button id="forward" aria-label="Next block">→</button>
+            <button id="out" aria-label="Zoom out">−</button>
+            <button id="in" aria-label="Zoom in">+</button>
+            <button id="fit">Fit</button>
+          </div>
+        </div>
+        <div class="row scale"><span id="range"></span><span id="resolution"></span></div>
+        <div id="grid" tabindex="0" role="group" aria-label="Sector cells. Use arrows to move and plus or minus to zoom."></div>
+        <div class="slider">
+          <label for="scrub" class="visually-hidden">Select a sector across the entire volume</label>
+          <input type="range" min="0" step="1" id="scrub">
+        </div>
+        <div class="legend" id="legend"></div>
+        <div class="selection" id="cursor" aria-live="polite"></div>
+      </section>
+      <section class="card inspect" aria-label="Inspection">
+        <div class="tabs" aria-label="Inspect selection">
+          <button data-tab="entry">Details</button>
+          <button data-tab="runs">Extents</button>
+          <button data-tab="hex">Sector bytes</button>
+          <span id="marker"></span>
+        </div>
+        <div id="panel"></div>
+      </section>
+    </div>
+  </div>
+  <footer>
+    <span>Use arrow keys on the map. Press + or − to zoom.</span>
+    <span id="footnote"></span>
+  </footer>
+</main>
+<script type="application/json" id="volume">@@VOLUME@@</script>
+<script>@@SCRIPT@@</script>
+</body>
+</html>"#
+
+pub const STYLE: str = r#":root {
+  --ink: #102e33;
+  --deep: #092d34;
+  --paper: #fffef9;
+  --sea: #006d68;
+  --line: #d7ddda;
+  --faint: #526669;
+  --warm: #ffcd67;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  color-scheme: light;
+  font: 15px/1.45 system-ui, sans-serif;
+  color: var(--ink);
+  background: #edf0e9;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, dd, p, dl { margin: 0 }
+header, main { width: min(94%, 1330px); margin: auto }
+header, .brand, .row, .tabs, .search, .legend, .legend span, .selection, footer, .node, .summary { display: flex; align-items: center }
+header { gap: 18px; border-bottom: 1px solid #bac9c2; padding: 18px 0 }
+.brand { font: 900 20px/1 system-ui; letter-spacing: 3px; gap: 9px }
+.brand svg { width: 36px; color: var(--sea) }
+.subtitle { border-left: 1px solid #abbeb7; padding-left: 18px; color: var(--faint) }
+.open { background: var(--sea); color: #fff; border-radius: 7px; padding: 7px 12px; font-size: 13px; cursor: pointer }
+.open:focus-within { outline: 3px solid #109e90; outline-offset: 2px }
+.open-message { padding-top: 14px; font-size: 13px; color: var(--faint) }
+.mode, .count { color: #15574e; background: #d6e7dc; font: bold 12px var(--mono); border-radius: 6px; padding: 6px 10px }
+#marker { margin-left: auto }
+.subtitle { margin-right: auto }
+.summary, .row, footer { justify-content: space-between }
+.summary { gap: 26px; padding: 28px 0 }
+h1 { font-size: clamp(29px, 3.2vw, 46px); letter-spacing: -.05em; line-height: 1.05 }
+h2 { font-size: 19px; letter-spacing: -.025em }
+h3 { font: 700 11px var(--mono); text-transform: uppercase; letter-spacing: .12em; color: var(--faint) }
+.identity, .scale, .selection, .pages, #marker, .note { font: 12px/1.6 var(--mono) }
+.identity { margin-top: 8px; color: var(--faint) }
+#metrics { display: flex; align-items: center }
+#metrics div { padding: 0 clamp(16px, 2.5vw, 38px); border-left: 1px solid #c5d2cd }
+#metrics div:last-child { padding-right: 0 }
+#metrics dt { font-size: 13px }
+#metrics dd { margin-top: 4px; font-size: clamp(16px, 1.65vw, 24px); font-weight: 650; letter-spacing: -.035em; white-space: nowrap }
+#problems { margin: 0 0 18px; padding: 12px 16px 12px 34px; background: #fff3d6; border: 1px solid #e6cf94; border-radius: 10px; font-size: 13px; max-height: 180px; overflow: auto }
+#problems[hidden] { display: none }
+#problems .damage { color: #8a2c1d }
+.layout { display: grid; grid-template-columns: minmax(280px, 29%) minmax(0, 1fr); align-items: start; gap: 18px }
+.card { background: var(--paper); border: 1px solid var(--line); border-radius: 15px; overflow: hidden }
+.heading { padding: 18px 18px 14px }
+#browse { display: none }
+input, button, select { font: inherit; font-size: 13px; border-radius: 7px; color: inherit; border: 1px solid var(--line); background: transparent; padding: 7px 10px; min-width: 0 }
+button, select { cursor: pointer }
+button:hover:not(:disabled), select:hover { background: #e7eee8 }
+button:disabled { opacity: .46; cursor: default }
+button:focus-visible, input:focus-visible, select:focus-visible, #grid:focus-visible { outline: 3px solid #109e90; outline-offset: -2px }
+.search { padding: 0 15px 15px; gap: 6px; border-bottom: 1px solid var(--line) }
+.search input { flex: 1; background: #f7f8f3 }
+#entries { padding: 9px 8px; max-height: 435px; overflow-y: auto }
+.node { gap: 8px; padding: 10px 9px; border: 0; width: 100%; text-align: left; min-height: 42px }
+.node[aria-current="true"], .node[aria-current="true"]:hover { background: #d4ebe4; color: #064b45; font-weight: 650 }
+.node svg { width: 17px; flex: none; color: var(--sea) }
+.node .title { flex: 1; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; unicode-bidi: plaintext }
+.node .amount, .node .split { font: 11px var(--mono); color: var(--faint); white-space: nowrap }
+.node .tag { color: var(--sea); font: 11px var(--mono) }
+.locate { margin-top: 12px; display: flex; align-items: center; gap: 9px; font-size: 13px }
+.locate input { font: 12px var(--mono); width: 110px; padding: 5px }
+.node .split { color: #8d5211 }
+.pages { padding: 4px 16px 12px; color: var(--faint) }
+.pages[hidden] { display: none }
+.geometry { border-top: 1px solid var(--line); padding: 20px }
+.geometry dl { margin-top: 12px }
+.geometry dl div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 13px; align-items: baseline }
+dt { color: var(--faint) }
+dd { font: 13px var(--mono); font-variant-numeric: tabular-nums }
+.workspace { display: grid; min-width: 0; gap: 16px }
+.workspace > * { min-width: 0 }
+.chart { padding: 19px 24px 0; background: var(--deep); color: #edf6f1; border-color: var(--deep) }
+.controls { gap: 5px }
+.controls button, .controls input { background: #163f45; border: 1px solid #386067; font: 14px var(--mono); height: 33px }
+.controls button { min-width: 32px }
+.controls input { width: 92px; color-scheme: dark }
+.controls label { font-size: 12px; margin-right: 4px }
+.controls button:hover:not(:disabled) { background: #376067 }
+.controls button:focus-visible, .controls input:focus-visible, #grid:focus-visible { outline-color: #92decf }
+.scale { margin: 17px 0 9px; color: #bed6d3 }
+#grid { display: grid; grid-template-columns: auto repeat(16, 1fr); gap: 4px; padding: 3px; margin: -3px; border-radius: 5px; user-select: none }
+.axis { color: #9ebcbd; font: 11px var(--mono); align-self: center; padding-right: 7px; text-align: right }
+.cell, .legend i { background: var(--swatch); border-radius: 3px }
+.cell { height: clamp(15px, 1.6vw, 24px); cursor: crosshair; position: relative; border: 1px solid transparent }
+.cell:hover { border-color: #fff }
+.cell.mixed { background-image: repeating-linear-gradient(130deg, transparent 0 4px, #ffffff35 4px 6px) }
+.cell.belongs { border-color: #fff }
+.cell.active { outline: 2px solid var(--warm); outline-offset: 0; box-shadow: inset 0 0 0 2px var(--deep); z-index: 1 }
+.cell.active:after { content: ""; width: 6px; height: 6px; border-radius: 50%; position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); background: var(--warm); box-shadow: 0 0 0 1px var(--deep) }
+[data-kind="reserved"] { --swatch: #cbbaff }
+[data-kind="fat1"], [data-kind="fat2"] { --swatch: #829def }
+[data-kind="root"] { --swatch: #f0bf88 }
+[data-kind="dir"] { --swatch: #7fd0f3 }
+[data-kind="file"] { --swatch: #60d4ae }
+[data-kind="free"] { --swatch: #294d53 }
+[data-kind="bad"] { --swatch: #fa7c70 }
+[data-kind="lost"] { --swatch: #ef9ad2 }
+[data-kind="tail"] { --swatch: #b6c5cc }
+.slider { margin: 14px 0 10px }
+#scrub { width: 100%; display: block; padding: 0; margin: 0; height: 14px; cursor: pointer; accent-color: var(--warm) }
+.legend { flex-wrap: wrap; gap: 8px 17px; color: #c4d9d6; font-size: 12px }
+.legend i { width: 11px; height: 11px; margin-right: 6px }
+.selection { margin-top: 15px; border-top: 1px solid #365357; min-height: 47px; padding: 10px 0; color: var(--warm); overflow-wrap: anywhere; white-space: pre-wrap }
+.tabs { padding: 0 20px; border-bottom: 1px solid var(--line); gap: 17px }
+.tabs button { border-radius: 0; padding: 15px 1px 13px; border: 0; border-bottom: 3px solid transparent; font-weight: 600 }
+.tabs button[aria-pressed=true] { border-color: var(--sea); color: var(--sea) }
+#marker, .note { color: var(--faint) }
+#panel { padding: 20px 21px; min-height: 215px }
+#panel h2 { overflow-wrap: anywhere; margin-bottom: 12px }
+#panel dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(172px, 1fr)); gap: 12px 15px }
+#panel dt { font-size: 12px; margin-bottom: 4px }
+#panel dd { overflow-wrap: anywhere }
+#panel button { font: 12px var(--mono); color: var(--sea); padding: 5px 7px }
+#panel .note { overflow-wrap: anywhere; margin: 9px 0 }
+#entries .note { padding: 10px }
+.scroll { overflow: auto; max-height: 340px }
+table { width: 100%; border-collapse: collapse; text-align: left; font: 12px var(--mono) }
+td, th { padding: 8px; border-bottom: 1px solid var(--line); white-space: nowrap }
+th { position: sticky; top: 0; background: var(--paper) }
+tr.active { background: #d8ede4 }
+.hex { background: #f1f5ef; padding: 10px; border: 1px solid #dee5db; border-radius: 6px; font: 12px/1.8 var(--mono); white-space: pre }
+.hex b { font-weight: 500; color: var(--sea) }
+mark { background: #ffda84 }
+footer { font-size: 12px; color: var(--faint); padding: 19px 0 40px; gap: 14px }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(240px, 31%) minmax(0, 1fr); gap: 12px }
+  .chart { padding: 14px 15px 0 }
+  .chart-head { flex-wrap: wrap; gap: 10px }
+  #grid { gap: 3px }
+  .axis { font-size: 10px }
+  #metrics div { padding: 0 12px }
+  .summary { gap: 12px }
+  .tabs { gap: 10px; padding: 0 13px }
+}
+@media (max-width: 730px) {
+  .layout { display: flex; flex-direction: column-reverse }
+  .workspace, aside { width: 100% }
+  header { gap: 7px }
+  .subtitle { display: none }
+  .brand { font-size: 16px; margin-right: auto }
+  .summary { padding: 15px 0; flex-wrap: wrap }
+  #metrics { width: 100%; justify-content: space-between }
+  #metrics div { padding: 0 6px; border: 0 }
+  #metrics div:first-child { padding-left: 0 }
+  #metrics dd { font-size: 15px }
+  .controls { gap: 3px; width: 100% }
+  .controls label, #marker { display: none }
+  #browse { display: block; border-color: #527b80 }
+  #browse:hover { background: #376067 }
+  .controls input { flex: 1; max-width: 120px }
+  .controls button { min-width: 28px; padding: 6px }
+  .tabs button { font-size: 12px }
+  .axis { font-size: 9px; padding-right: 2px }
+  #panel { padding: 15px }
+  #panel dl { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .scale { font-size: 10px }
+  .legend { gap: 7px 12px }
+  .legend span { font-size: 11px }
+  footer { flex-wrap: wrap }
+}"#
+
+pub const SCRIPT: str = r#""use strict"
+
+const $ = id => document.getElementById(id)
+
+function showVolume(volume, image) {
+  const { entries, spans, sectors, sectorBytes, sectorsPerCluster, dataStart, clusters } = volume
+  const unit = sectorBytes * sectorsPerCluster
+  const files = [null, ...entries]
+  const runs = files.map(() => [])
+  const categories = {
+    reserved: "Reserved", fat1: "FAT 1", fat2: "FAT 2", root: "Root",
+    dir: "Directory", file: "File", free: "Free", bad: "Bad", lost: "Lost", tail: "Tail"
+  }
+  const total = sectors * sectorBytes
+  const last = sectors - 1
+  const maxZoom = Math.max(0, Math.ceil(Math.log2(sectors / 128)))
+  const pageSize = 100
+  const number = n => n.toLocaleString("en-US")
+  const hex = (n, width) => n.toString(16).toUpperCase().padStart(width, "0")
+  const bytes = n => number(n) + " B"
+  const icon = kind => {
+    const shape = document.createElementNS("http://www.w3.org/2000/svg", "svg")
+    const line = document.createElementNS(shape.namespaceURI, "path")
+    shape.setAttribute("viewBox", "0 0 24 24")
+    shape.setAttribute("aria-hidden", "true")
+    line.setAttribute("fill", "none")
+    line.setAttribute("stroke", "currentColor")
+    line.setAttribute("stroke-width", "1.8")
+    line.setAttribute("stroke-linejoin", "round")
+    line.setAttribute("d", kind === "dir"
+      ? "M2 5h7l3 3h10v12H2zM2 10h20"
+      : "M5 2h9l5 5v15H5zM14 2v6h5M8 13h8M8 17h6")
+    shape.append(line)
+    return shape
+  }
+
+  for (const span of spans) {
+    if (span.owner) runs[span.owner].push(span)
+  }
+  for (const list of runs) list.sort((a, b) => a.logical - b.logical)
+
+  const decode = text => Uint8Array.from(atob(text), c => c.charCodeAt(0))
+  const pieces = volume.image?.map(piece => ({ start: piece.start * sectorBytes, data: decode(piece.data) }))
+  const included = entries.filter(e => e.content !== undefined)
+  const contents = new Map(included.map(e => [e.id, decode(e.content)]))
+  const hasEverything = !!(image || pieces)
+
+  let sector = 0
+  let selected = 0
+  let zoom = 0
+  let page = 0
+  let tab = "entry"
+  let highlight = null
+  let visible = []
+  const tabs = Array.from(document.querySelectorAll("[data-tab]"))
+
+  function node(tag, value = "", style = "") {
+    const el = document.createElement(tag)
+    el.textContent = value
+    if (style) el.className = style
+    return el
+  }
+
+  function action(label, fn) {
+    const button = node("button", label)
+    button.addEventListener("click", fn)
+    return button
+  }
+
+  function describe(container, fields) {
+    container.replaceChildren()
+    for (const [label, value] of fields) {
+      const row = node("div")
+      const data = node("dd")
+      data.append(value)
+      row.append(node("dt", label), data)
+      container.append(row)
+    }
+  }
+
+  function size(n) {
+    if (n < 1024) return bytes(n)
+    const mib = n >= 1048576
+    const amount = n / (mib ? 1048576 : 1024)
+    return Number(amount.toFixed(amount < 10 ? 2 : 1)) + (mib ? " MiB" : " KiB")
+  }
+
+  function setup() {
+    const id = hex(volume.serial, 8)
+    const subset = included.length
+    $("mode").textContent = hasEverything ? "Full image" : subset ? subset + " included" : "Metadata only"
+    $("label").textContent = volume.label || "Untitled volume"
+    $("identity").textContent = "FAT" + volume.bits + "  /  " + id.slice(0, 4) + "-" + id.slice(4) + "  /  " + bytes(sectorBytes) + " sectors"
+    $("footnote").textContent = image ? "The image stays on this computer." : hasEverything ? "Includes free space and slack."
+      : subset ? "Selected files only. Slack is excluded." : "File contents are excluded."
+    describe($("metrics"), [
+      ["Capacity", size(total)], ["Free", size(volume.free * unit)],
+      ["Files", number(volume.files)], ["Split chains", number(volume.fragmented)]
+    ])
+    const geometry = [
+      ["Sectors", number(sectors)], ["Clusters", number(clusters)],
+      ["Allocation unit", size(unit)], ["Bad clusters", number(volume.bad)],
+      ["Tables", volume.copies + " × " + number(volume.tableSectors) + " sectors"],
+      ["Root sector", number(volume.rootStart)], ["First data sector", number(dataStart)]
+    ]
+    if (volume.fsinfo) geometry.push(["FSInfo sector", number(volume.fsinfo)])
+    if (volume.backup) geometry.push(["Boot copy", "Sector " + number(volume.backup)])
+    describe($("geometry"), geometry)
+    $("problems").replaceChildren(...volume.problems.map(problem => node("li", problem.text, problem.harmless ? "" : "damage")))
+    $("problems").hidden = !volume.problems.length
+    $("legend").replaceChildren()
+    const kinds = new Set(spans.map(span => span.kind))
+    for (const [kind, title] of Object.entries(categories)) {
+      if (!kinds.has(kind) || kind === "fat2") continue
+      const legend = node("span")
+      const chip = node("i")
+      chip.dataset.kind = kind
+      legend.append(chip, kind === "fat1" ? "FAT" : title)
+      $("legend").append(legend)
+    }
+    $("scrub").max = last
+    $("go").max = last
+    $("query").oninput = filterEntries
+    $("filter").onchange = filterEntries
+    $("older").onclick = () => { page--; renderList() }
+    $("newer").onclick = () => { page++; renderList() }
+    $("browse").onclick = () => $("query").focus()
+    $("go").onchange = () => {
+      const n = $("go").valueAsNumber
+      if (Number.isInteger(n) && n >= 0 && n < sectors) selectSector(n)
+      else $("go").value = sector
+    }
+    $("go").onkeydown = event => {
+      if (event.key === "Enter") $("go").blur()
+    }
+    $("scrub").oninput = () => selectSector(Number($("scrub").value))
+    $("back").onclick = () => selectSector(sector - 128 * 2 ** zoom)
+    $("forward").onclick = () => selectSector(sector + 128 * 2 ** zoom)
+    $("in").onclick = () => setZoom(zoom - 1)
+    $("out").onclick = () => setZoom(zoom + 1)
+    $("fit").onclick = () => setZoom(maxZoom)
+    $("grid").onkeydown = mapKeys
+    for (const button of tabs) button.onclick = () => {
+      tab = button.dataset.tab
+      renderPanel()
+    }
+    filterEntries()
+    const initial = included[0] ||
+      entries.find(e => e.kind === "file" && e.size > 0) || entries[0]
+    if (initial) selectEntry(initial)
+    else selectSector(0)
+  }
+
+  function matches(item) {
+    switch ($("filter").value) {
+      case "included": return item.kind === "file" && (hasEverything || contents.has(item.id))
+      case "split": return item.runs > 1
+      case "hidden": return item.flags.includes("H")
+      case "readonly": return item.flags.includes("R")
+      case "empty": return item.kind === "file" && !item.size
+      default: return true
+    }
+  }
+
+  function filterEntries() {
+    const query = $("query").value.trim().toUpperCase()
+    visible = entries.filter(e => matches(e) &&
+      (e.path.toUpperCase().includes(query) || e.alias.toUpperCase().includes(query)))
+    if (!query && $("filter").value === "all") {
+      const children = files.map(() => [])
+      for (const e of entries) children[e.parent].push(e)
+      visible = []
+      function visit(id) {
+        for (const e of children[id]) {
+          visible.push(e)
+          if (e.kind === "dir") visit(e.id)
+        }
+      }
+      visit(0)
+    }
+    page = 0
+    renderList()
+  }
+
+  function renderList() {
+    const list = $("entries")
+    list.replaceChildren()
+    const searching = $("query").value.trim() || $("filter").value !== "all"
+    const first = page * pageSize
+    for (const e of visible.slice(first, first + pageSize)) {
+      const path = e.path.split("/")
+      const row = action("", () => {
+        selectEntry(e)
+        if (matchMedia("(max-width: 730px)").matches) {
+          $("grid").focus({ preventScroll: true })
+          document.querySelector(".chart").scrollIntoView()
+        }
+      })
+      row.className = "node"
+      row.dataset.id = e.id
+      row.title = e.path + "  ·  " + e.alias
+      row.setAttribute("aria-label", e.path)
+      if (!searching) row.style.paddingLeft = (9 + Math.min(5, path.length - 2) * 13) + "px"
+      row.append(icon(e.kind), node("span", searching ? e.path : path.at(-1), "title"))
+      if (contents.has(e.id)) row.append(node("span", "incl.", "tag"))
+      if (e.runs > 1) row.append(node("span", e.runs + " runs", "split"))
+      if (e.kind === "file") row.append(node("span", size(e.size), "amount"))
+      list.append(row)
+    }
+    if (!visible.length) list.append(node("p", entries.length ? "No matching entries" : "This volume is empty", "note"))
+    $("count").textContent = number(visible.length)
+    $("pages").hidden = visible.length <= pageSize
+    $("older").disabled = page === 0
+    $("newer").disabled = first + pageSize >= visible.length
+    $("results").textContent = (first + 1) + " – " + Math.min(first + pageSize, visible.length)
+    list.scrollTop = 0
+    markSelection()
+  }
+
+  function markSelection() {
+    for (const row of $("entries").querySelectorAll(".node")) {
+      row.setAttribute("aria-current", Number(row.dataset.id) === selected ? "true" : "false")
+    }
+  }
+
+  function spanAt(n) {
+    let lo = 0
+    let hi = spans.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      const current = spans[mid]
+      if (n < current.start) hi = mid
+      else if (n >= current.start + current.count) lo = mid + 1
+      else return current
+    }
+    throw new Error("Sector outside index")
+  }
+
+  function selectEntry(item) {
+    selected = item.id
+    sector = runs[item.id][0]?.start ?? Math.floor(item.record / sectorBytes)
+    tab = "entry"
+    highlight = null
+    zoom = 0
+    render()
+  }
+
+  function selectSector(n) {
+    sector = Math.min(last, Math.max(0, n))
+    selected = spanAt(sector).owner
+    highlight = null
+    render()
+  }
+
+  function inspectBytes(address, count) {
+    sector = Math.floor(address / sectorBytes)
+    highlight = { start: address % sectorBytes, count }
+    tab = "hex"
+    zoom = 0
+    render()
+  }
+
+  function setZoom(next) {
+    zoom = Math.min(maxZoom, Math.max(0, next))
+    renderMap()
+  }
+
+  function mapKeys(event) {
+    const step = 2 ** zoom
+    const move = {
+      ArrowLeft: -step, ArrowRight: step, ArrowUp: -16 * step, ArrowDown: 16 * step,
+      PageUp: -128 * step, PageDown: 128 * step, Home: -sector, End: last - sector
+    }
+    if (Object.hasOwn(move, event.key)) selectSector(sector + move[event.key])
+    else if (event.key === "+" || event.key === "=") setZoom(zoom - 1)
+    else if (event.key === "-") setZoom(zoom + 1)
+    else return
+    event.preventDefault()
+  }
+
+  function renderMap() {
+    const step = 2 ** zoom
+    const width = 128 * step
+    const start = Math.floor(sector / width) * width
+    const end = Math.min(sectors, start + width)
+    const grid = $("grid")
+    grid.replaceChildren()
+    $("go").value = sector
+    $("scrub").value = sector
+    $("in").disabled = zoom === 0
+    $("out").disabled = zoom === maxZoom
+    $("back").disabled = start === 0
+    $("forward").disabled = end === sectors
+    $("range").textContent = "Sectors " + number(start) + " – " + number(end - 1)
+    $("resolution").textContent = step === 1 ? "1 sector / cell" : number(step) + " sectors / cell"
+    for (let i = 0; i < 128; i++) {
+      const at = start + i * step
+      if (i % 16 === 0) grid.append(node("span", at >= sectors ? "" : at, "axis"))
+      if (at >= sectors) {
+        grid.append(node("span"))
+        continue
+      }
+      const span = spanAt(at)
+      const stop = Math.min(sectors, at + step)
+      const here = at <= sector && sector < stop
+      const mixed = stop > span.start + span.count
+      const focus = mixed && span.kind === "free" ? span.start + span.count : at
+      const representative = here ? spanAt(sector) : spanAt(focus)
+      const cell = node("span", "", "cell")
+      cell.dataset.kind = representative.kind
+      cell.dataset.sector = at
+      cell.classList.toggle("mixed", mixed)
+      cell.classList.toggle("active", here)
+      cell.classList.toggle("belongs", !!selected && representative.owner === selected)
+      const title = representative.owner ? files[representative.owner].path : categories[representative.kind]
+      cell.title = step === 1 ? at + " · " + title : at + "–" + (stop - 1) + " · " + (mixed ? "Mixed" : title)
+      cell.onclick = () => {
+        if (step > 1) zoom--
+        selectSector(here ? sector : focus)
+        grid.focus({ preventScroll: true })
+      }
+      grid.append(cell)
+    }
+    const span = spanAt(sector)
+    const offset = (sector - span.start) * sectorBytes + span.logical
+    const owner = files[span.owner]
+    const where = owner ? owner.path + (span.kind === "file" && offset >= owner.size ? " · slack" : " · +" + number(offset) + " B") : categories[span.kind]
+    $("cursor").textContent = "Sector " + number(sector) + "   /   " + where
+  }
+
+  function render() {
+    markSelection()
+    renderMap()
+    renderPanel()
+  }
+
+  function addHeading(text) {
+    $("panel").append(node("h2", text))
+  }
+
+  function addNote(text) {
+    $("panel").append(node("p", text, "note"))
+  }
+
+  function byteLocator(item) {
+    const box = node("div", "", "locate")
+    const label = node("label", "File byte")
+    const field = node("input")
+    label.htmlFor = field.id = "fileByte"
+    field.type = "number"
+    field.min = 0
+    field.max = item.size - 1
+    field.value = 0
+    field.required = true
+    const locate = () => {
+      if (!field.reportValidity()) return
+      const n = field.valueAsNumber
+      const run = runs[item.id].find(r => n >= r.logical && n < r.logical + r.bytes)
+      const address = run.start * sectorBytes + n - run.logical
+      inspectBytes(address, 1)
+    }
+    field.onkeydown = event => {
+      if (event.key === "Enter") locate()
+    }
+    box.append(label, field, action("Locate", locate))
+    $("panel").append(box)
+  }
+
+  function entryPanel(item) {
+    const details = node("dl")
+    if (item) {
+      addHeading(item.path)
+      const allocated = item.clusters * unit
+      const fields = [
+        ["Alias", item.alias], ["Attributes", item.flags],
+        ["Start cluster", item.first || "None"], ["Extents", number(item.runs)],
+        ["Allocated", bytes(allocated)]
+      ]
+      if (item.kind === "file") fields.push(["File length", bytes(item.size)], ["Slack", bytes(allocated - item.size)])
+      fields.push(["Created", item.created], ["Modified", item.modified], ["Accessed", item.accessed],
+        ["Directory record", action("Byte " + number(item.record), () => inspectBytes(item.record, 32))],
+        ["Long name slots", item.longSlots])
+      describe(details, fields)
+    } else {
+      const span = spanAt(sector)
+      addHeading(categories[span.kind])
+      const fields = [
+        ["Sector", number(sector)], ["Byte address", number(sector * sectorBytes)],
+        ["First sector", number(span.start)], ["Last sector", number(span.start + span.count - 1)],
+        ["Region", bytes(span.count * sectorBytes)]
+      ]
+      if (sector >= dataStart && sector < dataStart + clusters * sectorsPerCluster) {
+        fields.push(["Cluster", number(2 + Math.floor((sector - dataStart) / sectorsPerCluster))])
+      }
+      if (span.kind.startsWith("fat")) {
+        const first = Math.floor((sector - span.start) * sectorBytes * 8 / volume.bits)
+        const stop = Math.min(clusters + 2, Math.ceil((sector + 1 - span.start) * sectorBytes * 8 / volume.bits))
+        fields.push(["Table entries", first < stop ? first + " – " + (stop - 1) : "Padding"])
+      }
+      describe(details, fields)
+    }
+    $("panel").append(details)
+    if (item?.kind === "file" && item.size) byteLocator(item)
+  }
+
+  function runPanel(item, showFrom) {
+    const current = spanAt(sector)
+    const list = item ? runs[item.id] : spans.filter(s => s.kind === current.kind)
+    addHeading(item?.path ?? categories[current.kind])
+    if (!list.length) {
+      addNote("No allocated sectors.")
+      return
+    }
+    const scroll = node("div", "", "scroll")
+    const table = node("table")
+    const labels = node("tr")
+    for (const label of ["Start sector", "Sectors", "Image byte", "Logical byte", "Used bytes"]) labels.append(node("th", label))
+    table.append(labels)
+    const currentIndex = list.indexOf(current)
+    const first = showFrom ?? Math.floor(Math.max(currentIndex, 0) / 256) * 256
+    const shown = list.slice(first, first + 256)
+    for (const run of shown) {
+      const row = node("tr")
+      if (run === current) row.className = "active"
+      const cell = node("td")
+      cell.append(action(number(run.start), () => selectSector(run.start)))
+      row.append(cell)
+      for (const n of [run.count, run.start * sectorBytes, run.logical, run.bytes]) row.append(node("td", number(n)))
+      table.append(row)
+    }
+    scroll.append(table)
+    $("panel").append(scroll)
+    if (list.length > shown.length) {
+      const navigate = index => {
+        $("panel").replaceChildren()
+        runPanel(item, index)
+      }
+      const previous = action("Previous", () => navigate(first - 256))
+      const next = action("Next", () => navigate(first + 256))
+      previous.disabled = first === 0
+      next.disabled = first + 256 >= list.length
+      const pagination = node("div", "", "row note")
+      pagination.append(previous, (first + 1) + " – " + (first + shown.length) + " of " + list.length, next)
+      $("panel").append(pagination)
+    }
+    const active = table.querySelector(".active")
+    if (active) scroll.scrollTop = active.offsetTop - table.offsetTop - 48
+  }
+
+  function sectorBytesAt(span) {
+    const start = sector * sectorBytes
+    if (image) return image.subarray(start, start + sectorBytes)
+    if (pieces) {
+      const piece = pieces.find(p => start >= p.start && start < p.start + p.data.length)
+      return piece ? piece.data.subarray(start - piece.start, start - piece.start + sectorBytes) : new Uint8Array(sectorBytes)
+    }
+    const logical = span.logical + (sector - span.start) * sectorBytes
+    const content = contents.get(span.owner)
+    return content && logical < content.length ? content.subarray(logical, logical + sectorBytes) : null
+  }
+
+  function hexPanel() {
+    const address = sector * sectorBytes
+    addHeading("Sector " + number(sector))
+    if (highlight) addNote("Image byte " + number(address + highlight.start) + " · sector offset " + highlight.start)
+    const span = spanAt(sector)
+    const data = sectorBytesAt(span)
+    if (!data) {
+      addNote(contents.size ? "These bytes are outside the selected file contents." :
+        "This report contains metadata only. Use --include /PATH for selected files or --all for the entire image.")
+      return
+    }
+    const block = node("div", "", "scroll hex")
+    for (let start = 0; start < sectorBytes; start += 16) {
+      const row = node("div")
+      row.append(node("b", hex(address + start, 8) + "   "))
+      let ascii = ""
+      for (let i = start; i < start + 16; i++) {
+        const c = data[i]
+        const pair = c === undefined ? "··" : hex(c, 2)
+        const active = highlight && i >= highlight.start && i < highlight.start + highlight.count
+        row.append(active ? node("mark", pair) : pair, i % 16 === 7 ? "  " : " ")
+        ascii += c === undefined ? " " : c >= 32 && c <= 126 ? String.fromCharCode(c) : "."
+      }
+      row.append(node("b", "  " + ascii))
+      block.append(row)
+    }
+    $("panel").append(block)
+    if (highlight) block.scrollTop = Math.max(0, Math.floor(highlight.start / 16) - 2) * block.firstElementChild.offsetHeight
+    addNote(hasEverything ? "Absolute image byte addresses in hexadecimal · ASCII preview" :
+      "Dots indicate omitted bytes. File slack is excluded.")
+  }
+
+  function renderPanel() {
+    const item = files[selected]
+    $("marker").textContent = "0x" + hex(sector * sectorBytes, 8)
+    for (const button of tabs) button.setAttribute("aria-pressed", String(button.dataset.tab === tab))
+    $("panel").replaceChildren()
+    if (tab === "entry") entryPanel(item)
+    else if (tab === "runs") runPanel(item)
+    else hexPanel()
+  }
+
+  setup()
+}
+
+const embedded = JSON.parse($("volume").textContent)
+if (embedded) showVolume(embedded)"#

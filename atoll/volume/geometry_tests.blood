@@ -1,0 +1,68 @@
+namespace atoll
+
+priv fn problem(shape: Geometry) -> Option<BootError> { (try shape.settled()).err() }
+
+priv const FLOPPY: Geometry = Geometry { table_sectors: 9, sectors: 2880, ..BLANK_SHAPE }
+
+test "a floppy keeps its root directory in fourteen sectors" {
+    let g = FLOPPY.settled()?
+    assert g.width == .Fat12 && g.root_sector() == 19 && g.data_sector() == 33 && g.clusters == 2847
+    assert g.sector_of(FIRST_CLUSTER) == 33 && g.sector_of(Cluster { id: 2848 }) == 2879
+    assert g.cluster_at(32) == .None && g.cluster_at(33) == .Some(FIRST_CLUSTER) && g.cluster_at(2879) == .Some(Cluster { id: 2848 })
+}
+
+test "the number of clusters decides between FAT12 and FAT16" {
+    let shape = Geometry { sectors: 4155, table_sectors: 28, ..BLANK_SHAPE }
+    assert shape.settled()?.width == .Fat12
+    assert Geometry { sectors: 4156, ..shape }.settled()?.width == .Fat16
+}
+
+test "a table has room for two reserved entries as well" {
+    assert problem(Geometry { sectors: 342, table_sectors: 1, ..FLOPPY }) == .None
+    assert problem(Geometry { sectors: 357, table_sectors: 1, ..FLOPPY }) is .Some(.TableTooSmall(_))
+    assert problem(Geometry { table_sectors: 8, ..FLOPPY }) is .Some(.TableTooSmall(_))
+    assert problem(Geometry { sectors: 33, ..FLOPPY }) == .Some(.Data)
+}
+
+test "impossible shapes are named" {
+    for sectors in [0u64, 3, 255] { assert problem(Geometry { cluster_sectors: sectors, ..FLOPPY }) == .Some(.ClusterSectors(sectors)) }
+    assert problem(Geometry { sector_bytes: 0, ..FLOPPY }) == .Some(.SectorBytes(0))
+    assert problem(Geometry { root: .Slots(17), ..FLOPPY }) == .Some(.RootSlots(17))
+    assert problem(Geometry { reserved: 0, ..FLOPPY }) == .Some(.Reserved)
+    assert problem(Geometry { media: 139, ..FLOPPY }) == .Some(.Media(139))
+}
+
+test "short and unsigned boot sectors are refused" {
+    assert (try Geometry.read([])).err() == .Some(.Short)
+    let boot = Vec.filled(512, 65u8)
+    assert (try Geometry.read(boot)).err() == .Some(.Signature)
+    boot.put_u16_le(510, 0xaa55)
+    assert (try Geometry.read(boot)).err() == .Some(.Tables(65))
+}
+
+test "every plan reads back as the geometry it was made from" {
+    for profile in ["floppy:360", "floppy:1440", "fat16:31", "fat16:32", "fat16:512", "fat32:34", "fat32:512"] {
+        let plan = Profile.parse(profile)?.plan(Tuning {})?
+        let blank = Blank { plan: plan.clone(), label: .Some(Label.parse("Work bench")?), serial: 0xff00_0001 }
+        let boot = blank.boot_sector()
+        assert Geometry.read(boot)? == plan.geometry
+        let identity = Identity.read(boot, plan.geometry.width)
+        assert identity.serial == .Some(0xff00_0001) && identity.oem == "ATOLL" && identity.label == .Some(Label.parse("WORK BENCH")?)
+    }
+}
+
+test "the spare FSInfo sector stays among the reserved ones" {
+    let g = Geometry { reserved: 32, info: .Some(1), backup: .Some(6), ..FLOPPY }
+    assert g.backup_info() == .Some(7)
+    assert Geometry { backup: .Some(31), ..g }.backup_info() == .None
+    assert Geometry { backup: .None, ..g }.backup_info() == .None
+}
+
+test "serial numbers read as DOS writes them, and odd names of the maker are escaped" {
+    assert serial_text(65834) == "0001-012A"
+    let boot = Vec.zeroed_u8(512)
+    let _ = std.slice.copy_from(mut boot[3..11], b"A\x1b\n\0\xff\\  ")
+    assert Identity.read(boot, .Fat12).oem == "A\\x1B\\x0A\\x00\\xFF\\x5C" && Identity.read(boot, .Fat12).serial == .None
+    boot[38] = 0x28
+    assert Identity.read(boot, .Fat12).serial == .Some(0) && Identity.read(boot, .Fat12).label == .None
+}

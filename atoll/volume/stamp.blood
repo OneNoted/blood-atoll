@@ -1,0 +1,98 @@
+namespace atoll
+
+@derive(Copy, Eq, std.BitFlags)
+pub enum Attribute { ReadOnly, Hidden, System, VolumeLabel, Folder, Archive }
+
+priv const ATTRIBUTE_LETTERS: str = "RHSVDA"
+
+pub fn attribute_text(attributes: std.Flags8<Attribute>) -> str {
+    let text = ""
+    for i in 0..ATTRIBUTE_LETTERS.len() {
+        let is_set = attributes.bits() >> i.to_u8() & 1 != 0
+        text.push(if is_set { ATTRIBUTE_LETTERS[i..i + 1] } else { "-" })
+    }
+    text
+}
+
+@derive(Copy, Eq)
+pub struct AttributeChange {
+    pub set: std.Flags8<Attribute> = std.Flags8.empty()
+    pub clear: std.Flags8<Attribute> = std.Flags8.empty()
+}
+
+@derive(Copy)
+pub struct BadAttributes {}
+
+pub fn AttributeChange.parse(text: str) -> AttributeChange fails { BadAttributes } {
+    let change = AttributeChange {}
+    let sign: Option<bool> = .None
+    let has_letter = false
+    for byte in std.bytes.of_str(std.text.ascii_upper_str(text)) {
+        if byte == '+' || byte == '-' {
+            if sign.is_some() && !has_letter { fail BadAttributes {} }
+            sign = .Some(byte == '+')
+            has_letter = false
+            continue
+        }
+        let .Some(sets) = sign else { fail BadAttributes {} }
+        let flag: Attribute = match byte { 'R' => .ReadOnly, 'H' => .Hidden, 'S' => .System, 'A' => .Archive, _ => fail BadAttributes {} }
+        if change.set.contains(flag) || change.clear.contains(flag) { fail BadAttributes {} }
+        let _ = if sets { change.set.insert(flag) } else { change.clear.insert(flag) }
+        has_letter = true
+    }
+    if !has_letter { fail BadAttributes {} }
+    change
+}
+
+pub fn AttributeChange.apply(change: AttributeChange, attributes: std.Flags8<Attribute>) -> std.Flags8<Attribute> {
+    attributes.difference(change.clear).union(change.set)
+}
+
+@derive(Copy, Eq)
+pub struct Stamp {
+    pub date: u16 = 0
+    pub clock: u16 = 0
+    pub centiseconds: u8 = 0
+}
+
+pub const EPOCH: Stamp = Stamp { date: 33 }
+priv const NEVER: Stamp = Stamp {}
+
+@derive(Copy)
+pub struct BadStamp {}
+
+pub fn Stamp.parse(text: str) -> Stamp fails { BadStamp } {
+    if text.len() != 19 && text.len() != 22 { fail BadStamp {} }
+    let utc = std.time.parse_rfc3339("${text}Z") catch { _ => fail BadStamp {} }
+    let moment = std.time.utc(utc)
+    if moment.date.year < 1980 || moment.date.year > 2107 { fail BadStamp {} }
+    let year = (moment.date.year - 1980).to_u16()
+    let time = moment.time
+    Stamp {
+        date: year << 9 | moment.date.month.to_u16() << 5 | moment.date.day.to_u16()
+        clock: time.hour.to_u16() << 11 | time.minute.to_u16() << 5 | (time.second / 2).to_u16()
+        centiseconds: time.second % 2 * 100 + (time.nano / 10_000_000).to_u8()
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Precision { Day, Second, Centisecond }
+
+pub fn Stamp.text(stamp: Stamp, precision: Precision) -> str {
+    if stamp == NEVER { return "-" }
+    let year = (stamp.date >> 9).to_i32() + 1980
+    let .Some(month) = std.time.Month.check((stamp.date >> 5 & 15).to_u8()) else { return "invalid" }
+    let .Some(day) = std.time.Day.check((stamp.date & 31).to_u8()) else { return "invalid" }
+    let date = std.time.date(year, month, day) catch { std.Malformed { .. } => return "invalid" }
+    let text = std.time.format_date(date)
+    let hour = stamp.clock >> 11
+    let minute = stamp.clock >> 5 & 63
+    let second = (stamp.clock & 31) * 2 + (stamp.centiseconds / 100).to_u16()
+    if hour > 23 || minute > 59 || second > 59 || stamp.centiseconds > 199 { return "invalid" }
+    if precision == .Day { return text }
+    text.push("T${two(hour)}:${two(minute)}:${two(second)}")
+    if precision == .Centisecond { text.push(".${two((stamp.centiseconds % 100).to_u16())}") }
+    text
+}
+
+priv fn two(number: u16) -> str { if number < 10 { "0$number" } else { "$number" } }

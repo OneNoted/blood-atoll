@@ -1,0 +1,42 @@
+namespace atoll.cli
+
+pub struct Table {
+    pub columns: Vec<str>
+    pub rows: Vec<Vec<str>> = []
+}
+
+pub fn Table.show(table: Table) needs { std.sys.Stdio } fails { Fault } {
+    say(if std.sys.Stdio.is_tty(1) { table.aligned() } else { table.tabbed() })?
+}
+
+pub fn Table.tabbed(table: Table) -> str {
+    let out = std.text.join(table.columns, "\t")
+    for row in table.rows { out.push("\n${std.text.join(row, "\t")}") }
+    out
+}
+
+pub fn Table.aligned(table: Table) -> str {
+    let widths = [std.text.str_width(column) for column in table.columns]
+    for row in table.rows { for i in 0..row.len() { widths[i] = std.num.max(widths[i], std.text.str_width(row[i])) } }
+    let out = ""
+    push_aligned(mut out, table.columns, widths, table)
+    for row in table.rows {
+        out.push("\n")
+        push_aligned(mut out, row, widths, table)
+    }
+    out
+}
+
+priv fn push_aligned(mut out: str, cells: [str], widths: [u64], table: Table) {
+    for i in 0..cells.len() {
+        if i > 0 { out.push("  ") }
+        let is_last = i + 1 == cells.len()
+        if table.is_numeric(i) { out.push_pad_start(cells[i], widths[i], std.text.Char(' ')) }
+        else if is_last { out.push(cells[i]) }
+        else { out.push_pad_end(cells[i], widths[i], std.text.Char(' ')) }
+    }
+}
+
+priv fn Table.is_numeric(table: Table, column: u64) -> bool {
+    table.rows.all { row => row[column] == "-" || std.bytes.of_str(row[column]).all({ byte => std.text.is_ascii_digit(byte) }) }
+}

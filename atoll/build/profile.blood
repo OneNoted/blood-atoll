@@ -1,0 +1,127 @@
+namespace atoll
+
+@derive(Copy, Eq)
+pub enum Profile { Floppy(u64), Fat16(u64), Fat32(u64) }
+
+@derive(Copy, Eq)
+pub enum ProfileError {
+    Unknown
+    Floppy
+    Capacity { width: Width, least: u64, most: u64 }
+    Alignment(u64)
+    ClusterBytes(u64)
+    Slots { align: u64 }
+    NoSlots
+    Fixed
+    Unfit { clusters: u64, width: Width }
+    Boot(BootError)
+}
+
+priv const MOST_CLUSTER: u64 = 32_768
+
+impl std.Show for ProfileError {
+    fn show(error: ProfileError, mut out: str) {
+        match error {
+            .Unknown => out.push("a volume is floppy:KIB, fat16:MIB or fat32:MIB"),
+            .Floppy => out.push("a floppy has 360, 720, 1200, 1440 or 2880 KiB"),
+            .Capacity { width, least, most } => out.push("a $width volume has $least to $most MiB"),
+            .Alignment(sectors) => out.push("$sectors is no alignment: use 1, 2, 4, 8, 16 or 32 sectors"),
+            .ClusterBytes(bytes) => out.push("$bytes is no cluster size: use a power of two from 512 to 32768"),
+            .Slots { align } => out.push("the root directory has a multiple of ${16 * align} slots, and at most $MOST_ROOT_SLOTS"),
+            .NoSlots => out.push("the root directory of a FAT32 volume grows by itself and has no slots to set"),
+            .Fixed => out.push("the layout of a floppy is fixed"),
+            .Unfit { clusters, width } => out.push("$clusters clusters do not make a $width volume; choose another cluster size"),
+            .Boot(cause) => out.push("$cause"),
+        }
+    }
+}
+
+pub fn Profile.parse(text: str) -> Profile fails { ProfileError } {
+    let std.text.Pair { before: kind, after: size } = text.split_once(":") catch { _ => fail .Unknown }
+    let amount = std.num.parse_u64(size) catch { _ => fail .Unknown }
+    match kind { "floppy" => .Floppy(amount), "fat16" => .Fat16(amount), "fat32" => .Fat32(amount), _ => fail .Unknown }
+}
+
+@derive(Copy, Eq)
+pub struct Tuning {
+    pub cluster_bytes: Option<u64> = .None
+    pub align: Option<u64> = .None
+    pub slots: Option<u64> = .None
+}
+
+pub struct Plan {
+    pub geometry: Geometry
+    pub heads: u64
+    pub track: u64
+    pub drive: u8
+}
+
+priv const USUAL: Tuning = Tuning {}
+priv const DISK_SECTOR: u64 = 512
+priv const MOST_ROOT_SLOTS: u64 = 8192
+
+priv const BLANK_SHAPE: Geometry = Geometry {
+    width: .Fat12, sector_bytes: 512, cluster_sectors: 1, reserved: 1, mirrored: true, table_sectors: 0
+    root: .Slots(224), sectors: 0, clusters: 0, media: 0xf0, info: .None, backup: .None
+}
+
+pub fn Profile.plan(profile: Profile, tuning: Tuning) -> Plan fails { ProfileError } {
+    match profile {
+        .Floppy(kib) => if tuning == USUAL { floppy(kib)? } else { fail .Fixed },
+        .Fat16(mib) => hard_disk(mib, 4, 2047, .Fat16, tuning)?,
+        .Fat32(mib) => if tuning.slots.is_some() { fail .NoSlots } else { hard_disk(mib, 34, 4095, .Fat32, tuning)? },
+    }
+}
+
+priv fn floppy(kib: u64) -> Plan fails { ProfileError } {
+    let (cluster_sectors, slots, media, track): (u64, u64, u8, u64) = match kib {
+        360 => (2, 112, 0xfd, 9),
+        720 => (2, 112, 0xf9, 9),
+        1200 => (1, 224, 0xf9, 15),
+        1440 => (1, 224, 0xf0, 18),
+        2880 => (2, 224, 0xf0, 36),
+        _ => fail .Floppy,
+    }
+    let shape = Geometry { cluster_sectors, root: .Slots(slots), media, sectors: kib * 2, ..BLANK_SHAPE }
+    Plan { geometry: fitted(shape, 1)?, heads: 2, track, drive: 0 }
+}
+
+priv fn hard_disk(mib: u64, least: u64, most: u64, width: Width, tuning: Tuning) -> Plan fails { ProfileError } {
+    if mib < least || mib > most { fail .Capacity { width, least, most } }
+    let align = tuning.align ?? 8
+    if align.popcount() != 1 || align > 32 { fail .Alignment(align) }
+    let size = tuning.cluster_bytes ?? usual_cluster(mib, width)
+    if size.popcount() != 1 || size < DISK_SECTOR || size > MOST_CLUSTER { fail .ClusterBytes(size) }
+    let shape = Geometry { width, media: 0xf8, sectors: mib * 2048, cluster_sectors: size / DISK_SECTOR, ..BLANK_SHAPE }
+    let slots = tuning.slots ?? 512
+    if width == .Fat32 {
+        shape = Geometry { reserved: 32, root: .Chain(FIRST_CLUSTER), info: .Some(1), backup: .Some(6), ..shape }
+    } else {
+        if slots == 0 || slots > MOST_ROOT_SLOTS || slots % (16 * align) != 0 { fail .Slots { align } }
+        shape = Geometry { reserved: align, root: .Slots(slots), ..shape }
+    }
+    Plan { geometry: fitted(shape, align)?, heads: 64, track: 32, drive: 0x80 }
+}
+
+priv fn usual_cluster(mib: u64, width: Width) -> u64 {
+    let clusters: u64 = if width == .Fat32 { 131_072 } else { 32_768 }
+    let size = DISK_SECTOR
+    while size * clusters < mib << 20 && size < MOST_CLUSTER { size *= 2 }
+    size
+}
+
+priv fn fitted(shape: Geometry, align: u64) -> Geometry fails { ProfileError } {
+    let width = shape.width
+    let trial = Geometry { table_sectors: align, ..shape }
+    while is_short_of_entries(trial) { trial.table_sectors += align }
+    let g = trial.settled() catch { cause => fail .Boot(cause) }
+    let is_unfit = g.width != width || g.end() < g.clusters + FIRST_CLUSTER.id || (width == .Fat32 && g.clusters < FAT32_CLUSTERS)
+    if is_unfit { fail .Unfit { clusters: g.clusters, width } }
+    g
+}
+
+priv fn is_short_of_entries(g: Geometry) -> bool {
+    if g.data_sector() >= g.sectors { return false }
+    let clusters = (g.sectors - g.data_sector()) / g.cluster_sectors
+    g.table_bytes() * 8 < (clusters + FIRST_CLUSTER.id) * g.width.bits()
+}

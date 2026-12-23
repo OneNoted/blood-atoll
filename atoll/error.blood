@@ -1,0 +1,68 @@
+namespace atoll
+
+pub enum Error {
+    Boot(BootError)
+    Damaged { problems: u64, first: Fault }
+    Path(str)
+    Missing(str)
+    Exists(str)
+    NotAFolder(str)
+    IsAFolder(str)
+    NotEmpty(str)
+    ReadOnly(str)
+    Deep(str)
+    Unmoved(str)
+    Inside { path: str, into: str }
+    Name { name: str, cause: NameError }
+    NoRoom(NoRoom)
+    RootFull(u64)
+    FolderFull(str)
+    TooLarge(u64)
+    TooMuch
+    NoIdentity
+    BadAttributes(str)
+    BadStamp(str)
+    Profile(ProfileError)
+    Manifest { line: u64, cause: ManifestError }
+    Partition(PartitionError)
+    Repair(RepairError)
+    Firmware
+}
+
+pub fn counted(number: u64, one: str) -> str { if number == 1 { "1 $one" } else { "$number ${one}s" } }
+
+impl std.Show for Error {
+    fn show(error: Error, mut out: str) {
+        match error {
+            .Boot(cause) => out.push("not a FAT volume: $cause"),
+            .Damaged { problems, first } => {
+                out.push("the volume is damaged: $first")
+                if problems > 1 { out.push(" (and ${problems - 1} more, see check)") }
+            },
+            .Path(path) => out.push("\"$path\" is not a path from the root, such as /FOLDER/FILE.TXT"),
+            .Missing(path) => out.push("there is no $path"),
+            .Exists(path) => out.push("$path already exists"),
+            .NotAFolder(path) => out.push("$path is not a folder"),
+            .IsAFolder(path) => out.push("$path is a folder"),
+            .NotEmpty(path) => out.push("the folder $path is not empty"),
+            .ReadOnly(path) => out.push("$path is read-only"),
+            .Deep(path) => out.push("$path would be longer than $MOST_PATH bytes or deeper than $MOST_DEPTH folders"),
+            .Unmoved(path) => out.push("$path already has that name"),
+            .Inside { path, into } => out.push("$path cannot move into itself, to $into"),
+            .Name { name, cause } => out.push("\"$name\": $cause"),
+            .NoRoom(room) => out.push("$room"),
+            .RootFull(slots) => out.push("the root directory has only $slots slots"),
+            .FolderFull(path) => out.push("$path cannot hold more than $MOST_SLOTS slots"),
+            .TooLarge(bytes) => out.push("a file of $bytes bytes is too large for FAT"),
+            .TooMuch => out.push("more than ${MOST_EMBEDDED >> 20} MiB of content to include"),
+            .NoIdentity => out.push("the boot sector has no place for a label and a serial number"),
+            .BadAttributes(text) => out.push("\"$text\" is no change of R, H, S and A, such as +RH-A"),
+            .BadStamp(text) => out.push("\"$text\" is no time from 1980 to 2107, such as 2024-06-30T06:02:09"),
+            .Profile(cause) => out.push("$cause"),
+            .Manifest { line, cause } => out.push("line $line: $cause"),
+            .Partition(cause) => out.push("$cause"),
+            .Repair(cause) => out.push("$cause"),
+            .Firmware => out.push("the header needs at least one file, and at most $MOST_RUNS runs"),
+        }
+    }
+}

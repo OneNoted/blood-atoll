@@ -1,0 +1,54 @@
+namespace atoll
+
+priv fn heads(volume: Volume) -> Vec<u64> { [lost.chain.runs[0].first.id for lost in volume.lost_chains()] }
+
+test "chains that join, loop or stand alone are told apart" {
+    let links: [(u64, Link)] = [(2, to(4)), (3, to(4)), (4, to(5)), (5, .End), (6, to(8)), (8, to(6)), (7, to(9)), (9, to(10)), (10, .End)]
+    let image = floppy_with([], links)
+    let volume = volume_of(image)?
+    let lost = volume.lost_chains()
+    assert heads(volume) == [2, 3, 4, 7, 6]
+    assert lost[0].end == .Joins(Cluster { id: 4 }) && lost[1].end == .Joins(Cluster { id: 4 })
+    assert lost[2].start == .Shared && lost[2].end == .Closed && lost[2].chain.len() == 2 && !lost[2].is_whole()
+    assert lost[3].is_whole() && lost[3].chain.len() == 3 && lost[3].chain.runs.len() == 2
+    assert lost[4].start == .Loop && lost[4].end == .Loop(Cluster { id: 6 })
+}
+
+test "a lost chain ends before clusters that are free, bad, in use or nowhere" {
+    let image = floppy_with([short_record("LIVE       ", 32, 0, 9, 1)], [(2, to(7)), (3, to(8)), (4, to(9)), (5, .Illegal(0xff1)), (8, .Bad), (9, .End)])
+    let lost = volume_of(image)?.lost_chains()
+    assert [part.end for part in lost] == [.Free(Cluster { id: 7 }), .Bad(Cluster { id: 8 }), .InUse(Cluster { id: 9 }), .Nowhere(0xff1)]
+    for part in lost { assert part.chain.len() == 1 && !part.is_whole() }
+}
+
+test "a loop with a way in is never whole" {
+    let lost = volume_of(floppy_with([], [(2, to(3)), (3, to(4)), (4, to(3))]))?.lost_chains()
+    assert lost.len() == 2 && lost[1].start == .Shared && lost[1].end == .Loop(Cluster { id: 3 }) && !lost[0].is_whole() && !lost[1].is_whole()
+}
+
+test "a whole chain is rescued in the order of its links" {
+    let image = floppy_with([], [(9, to(3)), (3, to(4)), (4, .End), (12, to(12))])
+    for (id, byte) in [(9u64, 1u8), (3, 2), (4, 3)] { image[(31 + id) * 512] = byte }
+    let volume = volume_of(image)?
+    let bytes = volume.rescue(Cluster { id: 9 })?
+    assert bytes.len() == 1536 && bytes[0] == 1 && bytes[512] == 2 && bytes[1024] == 3
+    assert refusal(try volume.rescue(Cluster { id: 3 })) == "no lost chain starts at cluster 3" && refusal(try volume.rescue(Cluster { id: 0 })).contains("cluster 0")
+    assert refusal(try volume.rescue(Cluster { id: 12 })).contains("not whole")
+}
+
+test "reconnected chains become read-only files in a new folder" {
+    let image = floppy_with([], [(2, to(6)), (6, .End), (40, .End)])
+    change(mut image, volume_of(image)?.reconnect("/Found files")?)
+    let volume = volume_of(image)?
+    assert volume.faults.is_empty() && paths(volume) == "/Found files /Found files/CL000002.CHK /Found files/CL000040.CHK"
+    let found = volume.contents.entries[1].record.clone()
+    assert found.size == 1024 && attribute_text(found.attributes) == "R----A" && volume.contents.entries[1].chain.runs.len() == 2
+    assert refusal(try volume.reconnect("/AGAIN")) == "no lost chains to reconnect"
+}
+
+test "one chain that is not whole keeps all of them from being reconnected" {
+    let image = floppy_with([], [(2, .End), (3, to(3))])
+    assert refusal(try volume_of(image)?.reconnect("/FOUND")).contains("cluster 3 is not whole")
+    let single = floppy_with([], [(2, .End)])
+    assert refusal(try volume_of(single)?.reconnect("/no/FOUND")) == "there is no /no"
+}

@@ -1,0 +1,40 @@
+namespace atoll
+
+priv fn blank_image(profile: str) -> Vec<u8> {
+    let .Ok(plan) = (try { Profile.parse(profile)?.plan(Tuning {})? }) else { return [] }
+    let g = plan.geometry.clone()
+    Blank { plan }.draft().image(g)
+}
+
+priv fn sample(width: Width, clusters: u64) -> Geometry {
+    let g = Geometry { width, sectors: 33 + clusters, clusters, table_sectors: std.num.max(9, clusters * width.bits() / 4096 + 1), ..BLANK_SHAPE }
+    if width == .Fat32 { Geometry { root: .Chain(FIRST_CLUSTER), ..g } } else { g }
+}
+
+priv fn linked(g: Geometry, links: [(u64, Link)]) -> Table {
+    let table = Table.blank(g)
+    for (id, link) in links { table.set(Cluster { id }, link) }
+    table
+}
+
+priv fn to(id: u64) -> Link { .Next(Cluster { id }) }
+
+priv fn short_record(field: str, attributes: u8, casing: u8, first: u8, size: u8) -> Vec<u8> {
+    let raw: Vec<u8> = std.bytes.of_str(field)
+    raw.push(attributes)
+    raw.push(casing)
+    raw.resize_u8(RECORD, 0)
+    raw[26] = first
+    raw[28] = size
+    raw
+}
+
+priv fn change(mut image: Vec<u8>, draft: Draft) { draft.apply(mut image) }
+
+priv fn refusal<T>(result: Result<T, Error>) -> str { if result is .Err(cause) { "$cause" } else { "" } }
+
+priv fn paths(volume: Volume) -> str { std.text.join([entry.path.clone() for entry in volume.contents.entries], " ") }
+
+priv fn faults(volume: Volume) -> str { std.text.join(["$fault" for fault in volume.faults], "\n") }
+
+priv fn volume_of(image: [u8]) -> Volume fails { Error } { Volume.open(image) catch { cause => fail .Boot(cause) } }

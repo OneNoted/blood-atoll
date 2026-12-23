@@ -1,0 +1,87 @@
+namespace atoll
+
+pub struct Packing {
+    pub plan: Plan
+    pub root: Run
+    pub root_slots: u64
+    pub runs: Vec<Option<Run>>
+    pub used: u64
+    pub folder_bytes: u64
+    pub slack: u64
+    priv children: Vec<Vec<u64>>
+}
+
+pub fn Volume.pack(volume: Volume, plan: Plan) -> Packing fails { Error } {
+    volume.require_sound()?
+    let g = plan.geometry
+    let entries = volume.contents.entries.view_of()
+    let children: Vec<Vec<u64>> = [[] for _i in 0..=entries.len()]
+    let slots: Vec<u64> = [2 for _entry in entries]
+    let root_slots: u64 = if volume.contents.label.is_some() { 1 } else { 0 }
+    for i in 0..entries.len() {
+        let needed = entries[i].record.long_slots + 1
+        if entries[i].parent is .Some(parent) { slots[parent] += needed } else { root_slots += needed }
+        children[if entries[i].parent is .Some(parent) { parent + 1 } else { 0 }].push(i)
+    }
+    if g.root is .Slots(most) && root_slots > most { fail .RootFull(most) }
+    let root = Run { first: FIRST_CLUSTER, count: if g.width == .Fat32 { std.num.max(g.clusters_for(root_slots * RECORD), 1) } else { 0 } }
+    let packing = Packing { plan: plan.clone(), root, root_slots, runs: [], used: root.count, folder_bytes: 0, slack: 0, children }
+    for i in 0..entries.len() {
+        let is_folder = entries[i].is_folder()
+        let bytes = if is_folder { slots[i] * RECORD } else { entries[i].record.size }
+        let count = g.clusters_for(bytes)
+        if is_folder { packing.folder_bytes += count * g.cluster_bytes() } else { packing.slack += count * g.cluster_bytes() - bytes }
+        packing.runs.push(if count == 0 { .None } else { .Some(Run { first: Cluster { id: FIRST_CLUSTER.id + packing.used }, count }) })
+        packing.used += count
+    }
+    let room = g.end() - FIRST_CLUSTER.id
+    if packing.used > room { fail .NoRoom(NoRoom { needed: packing.used, free: room }) }
+    packing
+}
+
+pub fn Volume.repack(volume: Volume, packing: Packing) -> Draft {
+    let g = packing.plan.geometry
+    let table = Table.blank(g)
+    if packing.root.count > 0 { table.connect(Chain { runs: [packing.root] }) }
+    for run in packing.runs { if run is .Some(whole) { table.connect(Chain { runs: [whole] }) } }
+    let blank = Blank { plan: packing.plan.clone(), serial: volume.identity.serial ?? 0 }
+    if volume.contents.label is .Some(root) { blank.label = .Some(root.label) }
+    let draft = blank.frame(table)
+    let root = volume.packed_folder(packing, .None)
+    if packing.root.count > 0 { draft.fill(g, Chain { runs: [packing.root] }, root) }
+    else if !root.is_empty() { draft.write(g.root_sector() * g.sector_bytes, root) }
+    for i in 0..packing.runs.len() {
+        let .Some(run) = packing.runs[i] else { continue }
+        let content = if volume.contents.entries[i].is_folder() { volume.packed_folder(packing, .Some(i)) } else { volume.content(i) }
+        draft.fill(g, Chain { runs: [run] }, content)
+    }
+    draft
+}
+
+priv fn Volume.packed_folder(volume: Volume, packing: Packing, folder: Option<u64>) -> Vec<u8> {
+    let old = volume.contents.folder_bytes(volume.image, volume.geometry, folder)
+    let packed: Vec<u8> = []
+    let label: Option<RootLabel> = if folder.is_none() { volume.contents.label } else { .None }
+    if folder is .Some(index) {
+        packed.push_bytes(old[..2 * RECORD])
+        packing.link(mut packed, 0, .Some(index))
+        packing.link(mut packed, RECORD, volume.contents.entries[index].parent)
+    }
+    for i in packing.children[if folder is .Some(index) { index + 1 } else { 0 }] {
+        let record = volume.contents.entries[i].record
+        if label is .Some(root) && root.slot < record.slot {
+            packed.push_bytes(old[root.slot * RECORD..(root.slot + 1) * RECORD])
+            label = .None
+        }
+        packed.push_bytes(old[(record.slot - record.long_slots) * RECORD..(record.slot + 1) * RECORD])
+        packing.link(mut packed, packed.len() - RECORD, .Some(i))
+    }
+    if label is .Some(root) { packed.push_bytes(old[root.slot * RECORD..(root.slot + 1) * RECORD]) }
+    packed
+}
+
+priv fn Packing.link(packing: Packing, mut bytes: Vec<u8>, at: u64, entry: Option<u64>) {
+    bytes.put_u16_le(at + 20, 0)
+    let run: Option<Run> = if entry is .Some(index) { packing.runs[index] } else { .None }
+    put_cluster(mut bytes, at, if run is .Some(whole) { .Some(whole.first) } else { .None }, packing.plan.geometry.width)
+}

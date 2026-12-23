@@ -1,0 +1,156 @@
+namespace atoll
+
+pub struct Folder {
+    pub index: Option<u64>
+    pub chain: Chain
+    pub bytes: Vec<u8>
+}
+
+pub struct Place { pub folder: Option<u64>, pub name: str }
+
+pub fn Volume.require_sound(volume: Volume) fails { Error } { volume.require_but({ _ => false })? }
+
+pub fn Volume.require_but(volume: Volume, accepts: Fault -> bool) fails { Error } {
+    let problems: u64 = 0
+    let worst: Option<Fault> = .None
+    for fault in volume.faults {
+        if fault.is_harmless() || accepts(fault) { continue }
+        problems += 1
+        if worst.is_none() { worst = .Some(fault.clone()) }
+    }
+    if worst is .Some(first) { fail .Damaged { problems, first: first.clone() } }
+}
+
+pub fn Volume.entry(volume: Volume, path: str) -> u64 fails { Error } { volume.find(path) ?? fail .Missing(path.clone()) }
+
+pub fn Volume.place(volume: Volume, path: str) -> Place fails { Error } {
+    if !path.starts_with("/") || path.ends_with("/") || path.contains("//") { fail .Path(path.clone()) }
+    let split = path.rfind("/") ?? 0
+    let name = path[split + 1..].clone()
+    if split == 0 { return Place { folder: .None, name } }
+    let index = volume.entry(path[..split].clone())?
+    let folder = volume.contents.entries[index]
+    if !folder.is_folder() { fail .NotAFolder(folder.path.clone()) }
+    if folder.record.attributes.contains(.ReadOnly) { fail .ReadOnly(folder.path.clone()) }
+    if folder.depth >= MOST_DEPTH || folder.path.len() + name.len() >= MOST_PATH { fail .Deep(path.clone()) }
+    Place { folder: .Some(index), name }
+}
+
+pub fn Volume.free_name(volume: Volume, place: Place) -> Name fails { Error } {
+    let taken: std.BTreeSet<str> = std.BTreeSet.new()
+    for entry in volume.contents.entries {
+        if entry.parent != place.folder { continue }
+        let (long, short) = entry.record.keys()
+        let _ = taken.insert(move long)
+        let _ = taken.insert(move short)
+    }
+    Name.choose(place.name, taken) catch { cause => fail .Name { name: place.name.clone(), cause } }
+}
+
+pub fn Volume.folder(volume: Volume, index: Option<u64>) -> Folder {
+    let chain = if index is .Some(i) { volume.contents.entries[i].chain.clone() } else { volume.contents.root.clone() }
+    Folder { index, chain, bytes: volume.contents.folder_bytes(volume.image, volume.geometry, index) }
+}
+
+pub fn Volume.link_to(volume: Volume, folder: Option<u64>) -> Option<Cluster> { volume.contents.entries[folder?].record.first }
+
+pub struct Revision {
+    pub geometry: Geometry
+    pub table: Table
+    pub holes: Chain
+    pub draft: Draft = Draft {}
+}
+
+pub fn Volume.revise(volume: Volume) -> Revision fails { Error } {
+    volume.require_sound()?
+    Revision.of(volume)
+}
+
+pub fn Revision.of(volume: Volume) -> Revision {
+    Revision { geometry: volume.geometry.clone(), table: volume.table.clone(), holes: volume.table.holes() }
+}
+
+pub fn Revision.allocate(mut r: Revision, clusters: u64) -> Chain fails { Error } {
+    let chain = r.holes.claim(clusters) catch { room => fail .NoRoom(room) }
+    r.table.connect(chain)
+    chain
+}
+
+pub fn Revision.release(mut r: Revision, chain: Chain) {
+    r.table.release(chain)
+    r.holes = r.table.holes()
+}
+
+pub fn Revision.insert(mut r: Revision, mut folder: Folder, path: str, records: [u8]) fails { Error } {
+    let slots = records.len() / RECORD
+    let (start, at_end) = vacancy(folder.bytes, slots)
+    let from = start * RECORD
+    let to = from + records.len()
+    if to > folder.bytes.len() { r.extend(mut folder, path, to)? }
+    let _ = std.slice.copy_from(mut folder.bytes[from..to], records)
+    if at_end && to < folder.bytes.len() { folder.bytes[to] = 0 }
+}
+
+priv fn vacancy(bytes: [u8], needed: u64) -> (u64, bool) {
+    let free: u64 = 0
+    let slots = bytes.len() / RECORD
+    for slot in 0..slots {
+        match bytes[slot * RECORD] {
+            0 => return (slot - free, true),
+            DELETED => { free += 1 },
+            _ => { free = 0 },
+        }
+        if free == needed { return (slot + 1 - needed, false) }
+    }
+    (slots - free, true)
+}
+
+priv fn Revision.extend(mut r: Revision, mut folder: Folder, path: str, bytes: u64) fails { Error } {
+    let g = r.geometry
+    if folder.chain.is_empty() { fail .RootFull(g.root_slots()) }
+    let clusters = g.clusters_for(bytes)
+    if clusters * g.cluster_bytes() > MOST_SLOTS * RECORD { fail .FolderFull(path.clone()) }
+    for run in r.allocate(clusters - folder.chain.len())?.runs { folder.chain.append(run) }
+    r.table.connect(folder.chain)
+    folder.bytes.resize_u8(clusters * g.cluster_bytes(), 0)
+}
+
+pub fn Folder.erase(mut folder: Folder, record: Record) {
+    for slot in record.slot - record.long_slots..=record.slot {
+        std.slice.fill(mut folder.bytes[slot * RECORD..(slot + 1) * RECORD], 0)
+        folder.bytes[slot * RECORD] = DELETED
+    }
+}
+
+pub fn Revision.save(mut r: Revision, move folder: Folder) {
+    let g = r.geometry
+    if folder.chain.is_empty() { r.draft.write(g.root_sector() * g.sector_bytes, folder.bytes) } else { r.draft.fill(g, folder.chain, folder.bytes) }
+}
+
+pub fn Revision.finish(move r: Revision, volume: Volume) -> Draft {
+    if r.table.bytes != volume.table.bytes { r.draft.write_table(r.table, volume.image) }
+    r.draft
+}
+
+pub fn Draft.write_table(mut draft: Draft, table: Table, old: [u8]) {
+    let g = table.geometry
+    draft.write_tables(table)
+    let .Some(sector) = g.info else { return }
+    let counts = table.summary()
+    if g.backup_info() is .Some(spare) && Summary.read(old[spare * g.sector_bytes..]).is_some() {
+        draft.write(spare * g.sector_bytes + 488, counts.clone())
+    }
+    draft.write(sector * g.sector_bytes + 488, counts)
+}
+
+pub fn Draft.write_tables(mut draft: Draft, table: Table) {
+    let g = table.geometry
+    for side in g.tables() { draft.write(g.table_sector(side) * g.sector_bytes, table.bytes.clone()) }
+}
+
+pub fn Table.summary(table: Table) -> Vec<u8> {
+    let counts: Vec<u8> = []
+    counts.push_u32_le(table.usage().free.to_u32())
+    counts.push_u32_le((if table.first_free() is .Some(next) { next.id } else { UNKNOWN }).to_u32())
+    counts
+}

@@ -1,6 +1,7 @@
 Package {
-    name: "atoll"
-    version: "0.13.0"
-    src: "src"
-    entry: "atoll.main"
+    name: "atoll.cli"
+    version: "0.14.0"
+    src: "cli"
+    entry: "atoll.cli.main"
+    deps: [Dep { name: "atoll" }]
 }

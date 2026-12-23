@@ -1,0 +1,84 @@
+namespace atoll
+
+@derive(Copy, Eq)
+pub enum Scope { Everything, Files }
+
+@derive(Copy, Eq)
+pub enum Moment { Created, Modified, Accessed }
+
+pub enum Difference {
+    Label { first: str, second: str }
+    Serial { first: Option<u32>, second: Option<u32> }
+    Only { side: Side, path: str }
+    Kind(str)
+    Size { path: str, first: u64, second: u64 }
+    Content { path: str, at: u64 }
+    Alias { path: str, first: str, second: str }
+    Attributes { path: str, first: str, second: str }
+    Time { path: str, moment: Moment }
+}
+
+impl std.Show for Difference {
+    fn show(difference: Difference, mut out: str) {
+        match difference {
+            .Label { first, second } => out.push("label: \"$first\" and \"$second\""),
+            .Serial { first, second } => out.push("serial number: ${serial_or_none(first)} and ${serial_or_none(second)}"),
+            .Only { side, path } => out.push("$path: only in the ${if side == .First { "first" } else { "second" }} image"),
+            .Kind(path) => out.push("$path: a file in one image and a folder in the other"),
+            .Size { path, first, second } => out.push("$path: $first and $second bytes"),
+            .Content { path, at } => out.push("$path: different from byte $at on"),
+            .Alias { path, first, second } => out.push("$path: alias $first and $second"),
+            .Attributes { path, first, second } => out.push("$path: attributes $first and $second"),
+            .Time { path, moment } => out.push("$path: ${match moment { .Created => "creation", .Modified => "modification", .Accessed => "access" }} time"),
+        }
+    }
+}
+
+priv fn serial_or_none(serial: Option<u32>) -> str { if serial is .Some(number) { serial_text(number) } else { "none" } }
+
+pub fn compare(a: Volume, b: Volume, scope: Scope) -> Vec<Difference> {
+    let found: Vec<Difference> = []
+    if scope == .Everything {
+        let (first, second) = (a.contents.label_text(), b.contents.label_text())
+        if first != second { found.push(.Label { first, second }) }
+        if a.identity.serial != b.identity.serial { found.push(.Serial { first: a.identity.serial, second: b.identity.serial }) }
+    }
+    let there = paths_of(b)
+    for i in 0..a.contents.entries.len() {
+        let path = a.contents.entries[i].path.clone()
+        if there.get_cloned(path) is .Some(j) { compare_entries(a, i, b, j, scope, mut found) }
+        else { found.push(.Only { side: .First, path }) }
+    }
+    let here = paths_of(a)
+    for entry in b.contents.entries {
+        if !here.contains(entry.path) { found.push(.Only { side: .Second, path: entry.path.clone() }) }
+    }
+    found
+}
+
+priv fn paths_of(volume: Volume) -> std.BTreeMap<str, u64> {
+    let paths: std.BTreeMap<str, u64> = std.BTreeMap.new()
+    for i in 0..volume.contents.entries.len() { paths.insert(volume.contents.entries[i].path.clone(), i) }
+    paths
+}
+
+priv fn compare_entries(a: Volume, i: u64, b: Volume, j: u64, scope: Scope, mut found: Vec<Difference>) {
+    let x = a.contents.entries[i]
+    let y = b.contents.entries[j]
+    let path = x.path
+    if x.is_folder() != y.is_folder() {
+        found.push(.Kind(path.clone()))
+        return
+    }
+    if x.record.size != y.record.size { found.push(.Size { path: path.clone(), first: x.record.size, second: y.record.size }) }
+    else if !x.is_folder() && differences(a.content(i), b.content(j)) is .Some(found_at) { found.push(.Content { path: path.clone(), at: found_at.1 }) }
+    if scope == .Files { return }
+    let (first, second) = (x.record.short.text(), y.record.short.text())
+    if first != second { found.push(.Alias { path: path.clone(), first, second }) }
+    if x.record.attributes.bits() != y.record.attributes.bits() {
+        found.push(.Attributes { path: path.clone(), first: attribute_text(x.record.attributes), second: attribute_text(y.record.attributes) })
+    }
+    if x.record.created != y.record.created { found.push(.Time { path: path.clone(), moment: .Created }) }
+    if x.record.modified != y.record.modified { found.push(.Time { path: path.clone(), moment: .Modified }) }
+    if x.record.accessed != y.record.accessed { found.push(.Time { path: path.clone(), moment: .Accessed }) }
+}

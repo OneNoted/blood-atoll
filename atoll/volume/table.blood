@@ -1,0 +1,135 @@
+namespace atoll
+
+@derive(Copy, Eq)
+pub enum Link { Free, Next(Cluster), End, Bad, Illegal(u64) }
+
+@derive(Copy)
+pub struct Usage {
+    pub free: u64 = 0
+    pub used: u64 = 0
+    pub bad: u64 = 0
+}
+
+pub struct Table {
+    pub geometry: Geometry
+    pub bytes: Vec<u8>
+}
+
+priv const RESERVED_WIDE_BITS: u64 = 0xf000_0000
+
+pub fn Table.blank(g: Geometry) -> Table {
+    let table = Table { geometry: g.clone(), bytes: Vec.zeroed_u8(g.table_bytes()) }
+    table.put(0, g.width.reserved_from() - 0xf0 + g.media.to_u64())
+    table.put(1, g.width.reserved_from() + 0xf)
+    if g.root is .Chain(first) { table.set(first, .End) }
+    table
+}
+
+pub fn Table.entry(table: Table, id: u64) -> u64 {
+    match table.geometry.width {
+        .Fat12 => {
+            let pair = u16_at(table.bytes, id + id / 2)
+            if id % 2 == 0 { pair & 0xfff } else { pair >> 4 }
+        },
+        .Fat16 => u16_at(table.bytes, id * 2),
+        .Fat32 => u32_at(table.bytes, id * 4) & ~RESERVED_WIDE_BITS,
+    }
+}
+
+pub fn Table.put(mut table: Table, id: u64, value: u64) {
+    match table.geometry.width {
+        .Fat12 => {
+            let at = id + id / 2
+            let pair = u16_at(table.bytes, at)
+            let joined = if id % 2 == 0 { pair & 0xf000 | value } else { pair & 0xf | value << 4 }
+            table.bytes.put_u16_le(at, joined.to_u16())
+        },
+        .Fat16 => table.bytes.put_u16_le(id * 2, value.to_u16()),
+        .Fat32 => {
+            let kept = u32_at(table.bytes, id * 4) & RESERVED_WIDE_BITS
+            table.bytes.put_u32_le(id * 4, (kept | value).to_u32())
+        },
+    }
+}
+
+pub fn Table.link(table: Table, cluster: Cluster) -> Link {
+    let value = table.entry(cluster.id)
+    let reserved = table.geometry.width.reserved_from()
+    let next = Cluster { id: value }
+    if value == 0 { .Free }
+    else if value >= reserved + 8 { .End }
+    else if value == reserved + 7 { .Bad }
+    else if table.geometry.holds(next) { .Next(next) }
+    else { .Illegal(value) }
+}
+
+pub fn Table.set(mut table: Table, cluster: Cluster, link: Link) {
+    let reserved = table.geometry.width.reserved_from()
+    table.put(cluster.id, match link {
+        .Free => 0,
+        .Next(next) => next.id,
+        .End => reserved + 0xf,
+        .Bad => reserved + 7,
+        .Illegal(value) => value,
+    })
+}
+
+pub fn Table.connect(mut table: Table, chain: Chain) {
+    for i in 0..chain.runs.len() {
+        let run = chain.runs[i]
+        for id in run.first.id..run.last().id { table.set(Cluster { id }, .Next(Cluster { id: id + 1 })) }
+        table.set(run.last(), if i + 1 < chain.runs.len() { .Next(chain.runs[i + 1].first) } else { .End })
+    }
+}
+
+pub fn Table.release(mut table: Table, chain: Chain) {
+    for run in chain.runs { for id in run.first.id..=run.last().id { table.set(Cluster { id }, .Free) } }
+}
+
+pub fn Table.usage(table: Table) -> Usage {
+    let usage = Usage {}
+    for id in FIRST_CLUSTER.id..table.geometry.clusters + FIRST_CLUSTER.id {
+        match table.link(Cluster { id }) {
+            .Free => { usage.free += 1 },
+            .Bad => { usage.bad += 1 },
+            _ => { usage.used += 1 },
+        }
+    }
+    usage
+}
+
+pub fn Table.first_free(table: Table) -> Option<Cluster> {
+    for id in FIRST_CLUSTER.id..table.geometry.end() { if table.entry(id) == 0 { return .Some(Cluster { id }) } }
+    .None
+}
+
+pub fn Table.holes(table: Table) -> Chain {
+    let holes = Chain {}
+    for id in FIRST_CLUSTER.id..table.geometry.end() { if table.entry(id) == 0 { holes.push(Cluster { id }) } }
+    holes
+}
+
+@derive(Copy, Eq)
+pub struct NoRoom { pub needed: u64, pub free: u64 }
+
+impl std.Show for NoRoom {
+    fn show(room: NoRoom, mut out: str) { out.push("no room for ${counted(room.needed, "cluster")}, only ${room.free} free") }
+}
+
+pub fn Chain.claim(mut holes: Chain, clusters: u64) -> Chain fails { NoRoom } {
+    if clusters == 0 { return Chain {} }
+    let free = holes.len()
+    if clusters > free { fail NoRoom { needed: clusters, free } }
+    let start = holes.runs.find_index({ run => run.count >= clusters }) ?? 0
+    let chain = Chain {}
+    let left = clusters
+    let rest = [run for run in holes.runs.view_of()[..start]]
+    for run in holes.runs.view_of()[start..] {
+        let count = std.num.min(run.count, left)
+        if count > 0 { chain.append(Run { first: run.first, count }) }
+        if count < run.count { rest.push(Run { first: Cluster { id: run.first.id + count }, count: run.count - count }) }
+        left -= count
+    }
+    holes.runs = rest
+    chain
+}

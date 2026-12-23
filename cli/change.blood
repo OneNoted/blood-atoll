@@ -1,0 +1,114 @@
+namespace atoll.cli
+
+pub fn Opened.settled<T>(opened: Opened, move result: Result<T, atoll.Error>) -> T fails { Fault } {
+    match move result { .Ok(value) => value, .Err(cause) => fail .Volume { path: opened.path.clone(), cause } }
+}
+
+pub fn set_entry(opened: Opened, path: str, attr: Option<str>, at: Option<str>) -> atoll.Draft fails { Fault } {
+    if attr.is_none() && at.is_none() { fail .Usage("nothing to set: use --attr or --at") }
+    let change = atoll.AttributeChange {}
+    if attr is .Some(text) { change = atoll.AttributeChange.parse(text) catch { _ => fail .Usage("--attr takes changes of R, H, S and A, such as +RH-A") } }
+    let stamp: Option<atoll.Stamp> = .None
+    if at is .Some(text) { stamp = .Some(atoll.Stamp.parse(text) catch { _ => fail .Usage("--at takes a time from 1980 to 2107, such as 2024-02-29T11:03:05") }) }
+    opened.settled(try opened.volume.set(path, change, stamp))?
+}
+
+pub fn relabel(opened: Opened, label: Option<str>, clear: bool, id: Option<str>) -> atoll.Draft fails { Fault } {
+    let change: atoll.LabelChange = if clear { .Clear } else { .Keep }
+    if label is .Some(text) { change = .Set(parse_label(text)?) }
+    if change is .Keep && id.is_none() { fail .Usage("nothing to change: use --label, --clear or --id") }
+    let serial: Option<u32> = if id is .Some(text) { .Some(parse_id(text)?) } else { .None }
+    opened.settled(try opened.volume.identify(change, serial))?
+}
+
+pub fn parse_label(text: str) -> atoll.Label fails { Fault } {
+    atoll.Label.parse(text) catch { cause => fail .Usage("--label $text: $cause") }
+}
+
+pub fn parse_id(text: str) -> u32 fails { Fault } {
+    atoll.parse_serial(text) catch { _ => fail .Usage("--id takes 8 hexadecimal digits, such as 0007A004") }
+}
+
+pub fn repair(disk: Disk, out: OutImage, what: atoll.Repair) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let map = map_image(disk.image)?
+    defer { let _ = try map.close() }
+    let image = map.view_of()
+    let base: u64 = if disk.partition.is_some() { disk.locate(image)?.start } else { 0 }
+    let draft = atoll.repair(image[base..], what) catch { cause => fail .Volume { path: disk.image.clone(), cause } }
+    save_draft(out, image, base, draft)?
+}
+
+pub fn save_draft(out: OutImage, image: [u8], base: u64, draft: atoll.Draft) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let bytes: u64 = 0
+    for write in draft.writes { bytes += write.bytes.len() }
+    let .Some(path) = out.out else { return say("possible: would write $bytes bytes; name a new image to do it")? }
+    save_changed(path, image, base, draft)?
+    say("$path: wrote $bytes bytes over a copy")?
+}
+
+pub fn show_audit(disk: Disk) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let map = map_image(disk.image)?
+    defer { let _ = try map.close() }
+    let image = map.view_of()
+    let base: u64 = if disk.partition.is_some() { disk.locate(image)?.start } else { 0 }
+    for boot in atoll.boot_copies(image[base..]) {
+        match boot.reading {
+            .Ok(g) => {
+                let spare = if g.backup is .Some(sector) { ", its copy at byte ${sector * g.sector_bytes}" } else { "" }
+                say("boot sector at byte ${boot.at}: ${g.width}, ${g.bytes()} bytes$spare")?
+            },
+            .Err(cause) => { if boot.at == 0 { say("boot sector at byte 0: $cause")? } },
+        }
+    }
+    let damaged: u8 = 0
+    for side in [atoll.Side.First, atoll.Side.Second] {
+        let .Ok(volume) = (try atoll.Volume.open_with(image[base..], 0, side)) else { return 1 }
+        if side == .Second && !volume.geometry.mirrored { break }
+        say("")?
+        say("with allocation table ${side.number()}")?
+        if show_check(volume)? != 0 { damaged = 1 }
+        if side == .Second { show_drift(volume.drift())? }
+    }
+    damaged
+}
+
+priv const MOST_DRIFT: u64 = 12
+
+priv fn show_drift(drift: [atoll.Drift]) needs { std.sys.Stdio } fails { Fault } {
+    if drift.is_empty() { return }
+    say("")?
+    let table = Table { columns: ["cluster", "table_1", "table_2"] }
+    for row in drift[..std.num.min(drift.len(), MOST_DRIFT)] { table.rows.push(["${row.cluster.id}", link_text(row.first), link_text(row.second)]) }
+    table.show()?
+    if drift.len() > MOST_DRIFT { say("and ${drift.len() - MOST_DRIFT} more")? }
+}
+
+priv fn link_text(link: atoll.Link) -> str {
+    match link { .Free => "free", .Next(next) => "${next.id}", .End => "end", .Bad => "bad", .Illegal(value) => "$value (illegal)" }
+}
+
+pub fn show_lost(volume: atoll.Volume) needs { std.sys.Stdio } fails { Fault } {
+    let table = Table { columns: ["cluster", "sector", "clusters", "runs", "bytes", "start", "end"] }
+    let g = volume.geometry
+    for lost in volume.lost_chains() {
+        let first = lost.chain.runs[0].first
+        let start = match lost.start { .Head => "whole", .Shared => "shared", .Loop => "loop" }
+        table.rows.push([
+            "${first.id}", "${g.sector_of(first)}", "${lost.chain.len()}", "${lost.chain.runs.len()}", "${lost.chain.len() * g.cluster_bytes()}", start
+            end_text(lost.end)
+        ])
+    }
+    table.show()?
+}
+
+priv fn end_text(end: atoll.LostEnd) -> str {
+    match end {
+        .Closed => "closed",
+        .Loop(to) => "back to ${to.id}",
+        .Joins(to) => "joins ${to.id}",
+        .InUse(to) => "runs into a file at ${to.id}",
+        .Free(to) => "runs into free cluster ${to.id}",
+        .Bad(to) => "runs into bad cluster ${to.id}",
+        .Nowhere(value) => "points nowhere ($value)",
+    }
+}

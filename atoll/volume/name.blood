@@ -1,0 +1,274 @@
+namespace atoll
+
+@derive(Copy, Eq)
+pub enum NameError {
+    Length
+    Byte(u8)
+    Character(u16)
+    Dot
+    Ending
+    Device
+    Aliases
+    Surrogate
+    Sequence
+    Checksum
+    Padding
+}
+
+impl std.Show for NameError {
+    fn show(error: NameError, mut out: str) {
+        match error {
+            .Length => out.push("a name has 1 to 255 characters"),
+            .Byte(byte) => out.push("byte $byte cannot be part of a name"),
+            .Character(unit) => out.push("character $unit cannot be part of a name"),
+            .Dot => out.push("a misplaced space or dot"),
+            .Ending => out.push("a name cannot end with a space or a dot"),
+            .Device => out.push("DOS keeps this name for a device"),
+            .Aliases => out.push("no short alias is left"),
+            .Surrogate => out.push("half of a UTF-16 pair"),
+            .Sequence => out.push("the parts of a long name are out of order"),
+            .Checksum => out.push("the long name belongs to another file"),
+            .Padding => out.push("a long name with text after its end"),
+        }
+    }
+}
+
+@derive(Copy, Eq)
+pub struct ShortName {
+    pub field: [u8; 11]
+    pub casing: u8 = 0
+}
+
+priv const LOWER_BASE: u8 = 8
+priv const LOWER_EXTENSION: u8 = 16
+
+pub fn ShortName.read(record: [u8]) -> ShortName {
+    let name = ShortName { field: BLANK_FIELD, casing: record[12] & (LOWER_BASE | LOWER_EXTENSION) }
+    let _ = std.slice.copy_from(mut name.field, record[..11])
+    name
+}
+
+priv const BLANK_FIELD: [u8; 11] = b"           "
+
+pub fn ShortName.checksum(name: ShortName) -> u8 {
+    let sum: u8 = 0
+    for byte in name.field { sum = sum.rotate_right(1).wrapping_add(byte) }
+    sum
+}
+
+@derive(Copy, Eq)
+priv enum Part { Base, Extension, Label }
+
+pub fn ShortName.fault(name: ShortName) -> Option<NameError> {
+    let base = part_fault(name.field[..8], .Base)
+    if base.is_some() { base } else { part_fault(name.field[8..], .Extension) }
+}
+
+priv fn part_fault(field: [u8], part: Part) -> Option<NameError> {
+    let text = unpadded(field)
+    if text.is_empty() && part == .Base { return .Some(.Length) }
+    for i in 0..text.len() {
+        let byte = text[i]
+        if byte == ESCAPED_E5 && i == 0 && part != .Extension { continue }
+        if byte < ' ' || byte == 127 || NEVER_SHORT.contains(byte) { return .Some(.Byte(byte)) }
+        if part != .Label && (byte == ' ' || byte == '.') { return .Some(.Dot) }
+    }
+    .None
+}
+
+priv const ESCAPED_E5: u8 = 5
+priv const NEVER_SHORT: std.bytes.ByteSet = std.bytes.ByteSet.of(b"\"*+,/:;<=>?[\\]|")
+
+pub fn ShortName.text(name: ShortName) -> str {
+    let text = part_text(name.field[..8], (name.casing & LOWER_BASE) != 0)
+    let extension = part_text(name.field[8..], (name.casing & LOWER_EXTENSION) != 0)
+    if extension != "" { text.push(".$extension") }
+    text
+}
+
+priv fn part_text(field: [u8], lower: bool) -> str {
+    let text = ""
+    for byte in unpadded(field) {
+        if byte == ESCAPED_E5 && text == "" { text.push_char(oem_char(0xe5)) }
+        else if byte < ' ' || byte == 127 || byte == '/' { text.push("_") }
+        else { text.push_char(oem_char(byte)) }
+    }
+    if lower { text.lower() } else { text }
+}
+
+priv fn unpadded(field: [u8]) -> [u8] from { field } {
+    let end = field.len()
+    while end > 0 && field[end - 1] == ' ' { end -= 1 }
+    field[..end]
+}
+
+pub fn ShortName.exact(name: str) -> Option<ShortName> {
+    let dot = name.find(".") ?? name.len()
+    let base = name[..dot].clone()
+    let extension = if dot < name.len() { name[dot + 1..].clone() } else { "" }
+    if base.len() > 8 || extension.len() > 3 || !name.is_ascii() || name.ends_with(".") { return .None }
+    let casing = case_of(base, LOWER_BASE)? | case_of(extension, LOWER_EXTENSION)?
+    let short = ShortName { field: BLANK_FIELD, casing }
+    let _ = std.slice.copy_from(mut short.field[..base.len()], std.text.ascii_upper_str(base))
+    let _ = std.slice.copy_from(mut short.field[8..8 + extension.len()], std.text.ascii_upper_str(extension))
+    if short.fault().is_some() || is_device(base) || short.text() != name { .None } else { .Some(short) }
+}
+
+priv fn case_of(part: str, lower: u8) -> Option<u8> {
+    if std.text.ascii_upper_str(part) == part { .Some(0) }
+    else if std.text.ascii_lower_str(part) == part { .Some(lower) }
+    else { .None }
+}
+
+priv fn is_device(base: str) -> bool {
+    let name = base.trim().upper()
+    let port = name.len() == 4 && (name.starts_with("COM") || name.starts_with("LPT")) && name.byte(3) >= '1' && name.byte(3) <= '9'
+    port || match name { "CON" | "PRN" | "AUX" | "NUL" | "CLOCK$$" => true, _ => false }
+}
+
+pub struct Name {
+    pub short: ShortName
+    pub long: Option<str> = .None
+}
+
+pub fn Name.choose(text: str, taken: std.BTreeSet<str>) -> Name fails { NameError } {
+    if ShortName.exact(text) is .Some(short) { return Name { short } }
+    let fault = long_fault(std.utf16.utf8_to_utf16(text))
+    if fault is .Some(cause) { fail cause }
+    if is_device(text[..text.find(".") ?? text.len()]) { fail .Device }
+    Name { short: free_alias(text, taken)?, long: .Some(text.clone()) }
+}
+
+priv const MOST_ALIASES: u64 = 16_385
+
+priv fn free_alias(text: str, taken: std.BTreeSet<str>) -> ShortName fails { NameError } {
+    let dot = text.rfind(".") ?? 0
+    let stem = simplified(if dot > 0 { text[..dot] } else { text }, 6)
+    let extension = if dot > 0 { simplified(text[dot + 1..], 3) } else { "" }
+    if stem == "" { stem = "_" }
+    if extension != "" { extension = ".$extension" }
+    for n in 1..=MOST_ALIASES {
+        let tail = "~$n"
+        let alias = "${stem[..std.num.min(stem.len(), 8 - tail.len())]}$tail$extension"
+        if taken.contains(alias) { continue }
+        if ShortName.exact(alias) is .Some(short) { return short }
+    }
+    fail .Aliases
+}
+
+priv fn simplified(text: str, most: u64) -> str {
+    let kept = ""
+    for char in std.text.ascii_upper_str(text).chars() {
+        if kept.len() == most { break }
+        if char == ' ' || char == '.' { continue }
+        if char >= 127 || "+,;=[]".contains(std.text.from_scalar(char)) { kept.push("_") } else { kept.push_char(std.text.Char(char)) }
+    }
+    kept
+}
+
+priv fn long_fault(units: [u16]) -> Option<NameError> {
+    if units.is_empty() || units.len() > 255 { return .Some(.Length) }
+    for unit in units {
+        let is_control = unit < 32 || (unit >= 127 && unit < 160) || unit >= 0xfffe
+        if is_control || (unit < 128 && NEVER_LONG.contains(unit.to_u8())) { return .Some(.Character(unit)) }
+    }
+    let last = units[units.len() - 1]
+    if last == ' ' || last == '.' { .Some(.Ending) } else { .None }
+}
+
+priv const NEVER_LONG: std.bytes.ByteSet = std.bytes.ByteSet.of(b"\"*/:<>?\\|")
+
+priv const LONG_ATTRIBUTES: u8 = 15
+priv const LAST_PART: u64 = 64
+priv const PART_UNITS: u64 = 13
+
+priv const UNIT_OFFSETS: [u64; 13] = [1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30]
+
+pub fn Name.slots(name: Name) -> u64 {
+    let .Some(text) = name.long else { return 1 }
+    1 + parts_of(std.utf16.utf8_to_utf16(text).len())
+}
+
+priv fn parts_of(units: u64) -> u64 { (units + PART_UNITS - 1) / PART_UNITS }
+
+pub fn Name.push_parts(name: Name, mut out: Vec<u8>) {
+    let .Some(text) = name.long else { return }
+    let units = std.utf16.utf8_to_utf16(text)
+    let count = parts_of(units.len())
+    for part in 0..count {
+        let number = count - part
+        let at = out.len()
+        out.resize_u8(at + RECORD, 0)
+        out[at] = (if part == 0 { number | LAST_PART } else { number }).to_u8()
+        out[at + 11] = LONG_ATTRIBUTES
+        out[at + 13] = name.short.checksum()
+        for i in 0..PART_UNITS {
+            let index = (number - 1) * PART_UNITS + i
+            let unit: u16 = if index < units.len() { units[index] } else if index == units.len() { 0 } else { 0xffff }
+            out.put_u16_le(at + UNIT_OFFSETS[i], unit)
+        }
+    }
+}
+
+priv fn read_long(parts: [u8], short: ShortName) -> str fails { NameError } {
+    let count = parts.len() / RECORD
+    if count > 20 { fail .Length }
+    let units: Vec<u16> = []
+    let ended = false
+    for i in 0..count {
+        let part = parts[(count - i - 1) * RECORD..(count - i) * RECORD]
+        let number = if i + 1 == count { i + 1 + LAST_PART } else { i + 1 }
+        if part[0] != number || part[12] != 0 || u16_at(part, 26) != 0 { fail .Sequence }
+        if part[13] != short.checksum() { fail .Checksum }
+        for at in UNIT_OFFSETS {
+            let unit = u16_at(part, at).to_u16()
+            if ended && unit != 0xffff { fail .Padding }
+            if unit == 0 && (i + 1 != count || at == UNIT_OFFSETS[0]) { fail .Padding }
+            ended = ended || unit == 0
+            if !ended { units.push(unit) }
+        }
+    }
+    if long_fault(units) is .Some(cause) { fail cause }
+    std.utf16.utf16_to_utf8_strict(units) catch { _ => fail .Surrogate }
+}
+
+@derive(Copy, Eq)
+pub struct Label { pub field: [u8; 11] }
+
+pub fn Label.parse(text: str) -> Label fails { NameError } {
+    if text == "" || text.len() > 11 { fail .Length }
+    if text.starts_with(" ") || text.ends_with(" ") || text.contains(".") { fail .Dot }
+    if !text.is_ascii() { fail .Byte(0xff) }
+    let label = Label { field: BLANK_FIELD }
+    let _ = std.slice.copy_from(mut label.field[..text.len()], std.text.ascii_upper_str(text))
+    if label == UNNAMED { fail .Device }
+    if part_fault(label.field, .Label) is .Some(cause) { fail cause }
+    label
+}
+
+pub const UNNAMED: Label = Label { field: b"NO NAME    " }
+
+pub fn Label.read(field: [u8]) -> Label {
+    let label = Label { field: BLANK_FIELD }
+    let _ = std.slice.copy_from(mut label.field, field[..11])
+    label
+}
+
+pub fn Label.fault(label: Label) -> Option<NameError> { part_fault(label.field, .Label) }
+
+pub fn Label.text(label: Label) -> str { part_text(label.field, false) }
+
+priv const OEM_850: [u16; 128] = [
+    199, 252, 233, 226, 228, 224, 229, 231, 234, 235, 232, 239, 238, 236, 196, 197,
+    201, 230, 198, 244, 246, 242, 251, 249, 255, 214, 220, 248, 163, 216, 215, 402,
+    225, 237, 243, 250, 241, 209, 170, 186, 191, 174, 172, 189, 188, 161, 171, 187,
+    9617, 9618, 9619, 9474, 9508, 193, 194, 192, 169, 9571, 9553, 9559, 9565, 162, 165, 9488,
+    9492, 9524, 9516, 9500, 9472, 9532, 227, 195, 9562, 9556, 9577, 9574, 9568, 9552, 9580, 164,
+    240, 208, 202, 203, 200, 305, 205, 206, 207, 9496, 9484, 9608, 9604, 166, 204, 9600,
+    211, 223, 212, 210, 245, 213, 181, 254, 222, 218, 219, 217, 253, 221, 175, 180,
+    173, 177, 8215, 190, 182, 167, 247, 184, 176, 168, 183, 185, 179, 178, 9632, 160,
+]
+
+priv fn oem_char(byte: u8) -> std.text.Char {
+    std.text.Char(if byte < 128 { byte.to_u32() } else { OEM_850[byte.to_u64() - 128].to_u32() })
+}

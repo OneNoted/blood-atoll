@@ -1,0 +1,77 @@
+namespace atoll.cli
+
+pub const VERSION: str = "0.14.0"
+
+priv fn run(command: Command) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    match command {
+        .Check { disk } => return disk.with({ opened => show_check(opened.volume)? })?,
+        .Audit { disk } => return show_audit(disk)?,
+        .Verify { manifest, image } => return verify(manifest, image)?,
+        .Compare { disk, other, files } => return compare(disk, other, files)?,
+        .Info { disk } => disk.with({ opened => show_info(opened.volume)? })?,
+        .List { disk, long } => disk.with({ opened => list(opened.volume, long)? })?,
+        .Stat { disk, item } => disk.with({ opened => show_entry(opened.volume, opened.entry(item.path)?)? })?,
+        .Get { disk, item, window, out } => disk.with({ opened => get(opened, item.path, window, out)? })?,
+        .Extents { disk, item, window } => disk.with({ opened => show_extents(opened, item.path, window)? })?,
+        .Map { disk, first, count } => disk.with({ opened => show_map(opened.volume, first, count)? })?,
+        .Sector { disk, number } => disk.with({ opened => show_sector(opened.volume, number)? })?,
+        .Slice { disk, first, count, out } => disk.with({ opened => slice(opened.volume, first, count, out)? })?,
+        .Fragments { disk } => disk.with({ opened => show_fragments(opened.volume)? })?,
+        .Put { disk, item, source, out, replace } => put(disk, item, source, out, if replace { .Replace } else { .Add })?,
+        .Mkdir { disk, item, out } => disk.with({ opened => opened.save(out, try opened.volume.make_folder(item.path))? })?,
+        .Remove { disk, item, out } => disk.with({ opened => opened.save(out, try opened.volume.remove(item.path))? })?,
+        .Move { disk, item, to, out } => disk.with({ opened => opened.save(out, try opened.volume.move_entry(item.path, to))? })?,
+        .Set { disk, item, out, attr, at } => disk.with({ opened => opened.save(out, .Ok(set_entry(opened, item.path, attr, at)?))? })?,
+        .Label { disk, out, label, clear, id } => disk.with({ opened => opened.save(out, .Ok(relabel(opened, label, clear, id)?))? })?,
+        .Format { shape, out, label, id } => format(shape, out, label, id)?,
+        .Build { manifest, out } => build(manifest, out)?,
+        .Firmware { manifest, out } => firmware(manifest, out)?,
+        .Repack { disk, shape, out } => disk.with({ opened => repack(opened, shape, out)? })?,
+        .Volumes { image } => show_volumes(image)?,
+        .Import { disk, out } => disk.with({ opened => import(opened, out)? })?,
+        .View { disk, out, contents } => disk.with({ opened => save_page(opened, contents, out)? })?,
+        .Snapshot { disk, out, contents } => disk.with({ opened => save_snapshot(opened, contents, out)? })?,
+        .Repair { disk, out, table, boot, counts } => repair(disk, out, chosen_repair(table, boot, counts)?)?,
+        .Lost { disk } => disk.with({ opened => show_lost(opened.volume)? })?,
+        .Rescue { disk, cluster, out } => disk.with({ opened => rescue(opened, cluster, out)? })?,
+        .Reconnect { disk, item, out } => disk.with({ opened => opened.save(out, try opened.volume.reconnect(item.path))? })?,
+    }
+    0
+}
+
+priv fn compare(disk: Disk, other: str, files: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let second = Disk { image: other.clone(), partition: .None }
+    let scope: atoll.Scope = if files { .Files } else { .Everything }
+    disk.with({ a => second.with({ b => show_comparison(a.volume, b.volume, scope)? })? })?
+}
+
+priv fn put(disk: Disk, item: ItemPath, source: str, out: OutImage, mode: atoll.Mode) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let content = read_file(source, std.u32.MAX.to_u64())?
+    disk.with({ opened => opened.save(out, try opened.volume.put(item.path, content, mode))? })?
+}
+
+priv fn chosen_repair(table: Option<Copy>, boot: Option<u64>, counts: bool) -> atoll.Repair fails { Fault } {
+    match (table, boot, counts) {
+        (.Some(copy), .None, false) => .Table(if copy is .First { .First } else { .Second }),
+        (.None, .Some(at), false) => .Boot(at),
+        (.None, .None, true) => .Counts,
+        _ => fail .Usage("say what to trust: --table 1, --table 2, --boot BYTE or --counts"),
+    }
+}
+
+priv fn rescue(opened: Opened, cluster: u64, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let bytes = opened.settled(try opened.volume.rescue(atoll.Cluster { id: cluster }))?
+    save_new(out, bytes)?
+    say("$out: ${bytes.len()} bytes")?
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let command = cli.parse_versioned<Command>("atoll", "atoll $VERSION", std.os.args()) catch { usage => return cli.report(usage) }
+    run(command) catch {
+        Fault.Io(error) if error.kind is .BrokenPipe => 0,
+        fault => {
+            std.sys.Stdio.eprintln("atoll: $fault")
+            fault.status()
+        },
+    }
+}

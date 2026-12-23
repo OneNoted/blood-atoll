@@ -1,0 +1,81 @@
+namespace atoll
+
+@derive(Copy)
+pub struct Partition {
+    pub slot: u64
+    pub kind: u8
+    pub is_active: bool
+    pub start: u64
+    pub bytes: u64
+}
+
+pub enum PartitionError { NoTable, Gpt, Status(u64), Range(u64), Overlap { slot: u64, with: u64 }, Empty, Slot(u64), Foreign(u64), Choose(Vec<u64>) }
+
+impl std.Show for PartitionError {
+    fn show(error: PartitionError, mut out: str) {
+        match error {
+            .NoTable => out.push("no partition table"),
+            .Gpt => out.push("GPT disks are not supported"),
+            .Status(slot) => out.push("partition $slot has a damaged entry"),
+            .Range(slot) => out.push("partition $slot lies outside the image"),
+            .Overlap { slot, with } => out.push("partitions $with and $slot overlap"),
+            .Empty => out.push("the partition table is empty"),
+            .Slot(slot) => out.push("there is no partition $slot"),
+            .Foreign(slot) => out.push("partition $slot holds no FAT volume"),
+            .Choose(slots) => {
+                let numbers = ["$slot" for slot in slots]
+                out.push(if slots.is_empty() { "no partition holds a FAT volume" } else { "several partitions hold a FAT volume, choose one: " })
+                out.push(std.text.join(numbers, ", "))
+            },
+        }
+    }
+}
+
+priv const SECTOR: u64 = 512
+priv const GPT: u8 = 0xee
+
+pub fn partitions(image: [u8]) -> Vec<Partition> fails { PartitionError } {
+    if image.len() < SECTOR || u16_at(image, 510) != 0xaa55 { fail .NoTable }
+    let found: Vec<Partition> = []
+    for slot in 1..=4 {
+        let row = image[446 + (slot - 1) * 16..446 + slot * 16]
+        if row.all({ byte => byte == 0 }) { continue }
+        let partition = Partition { slot, kind: row[4], is_active: row[0] == 0x80, start: u32_at(row, 8) * SECTOR, bytes: u32_at(row, 12) * SECTOR }
+        if partition.kind == GPT { fail .Gpt }
+        if (row[0] != 0 && row[0] != 0x80) || partition.kind == 0 { fail .Status(slot) }
+        if partition.start == 0 || partition.bytes == 0 || partition.end() > image.len() { fail .Range(slot) }
+        for other in found {
+            if other.start < partition.end() && partition.start < other.end() { fail .Overlap { slot, with: other.slot } }
+        }
+        found.push(partition)
+    }
+    if found.is_empty() { fail .Empty }
+    found
+}
+
+pub fn Partition.end(partition: Partition) -> u64 { partition.start + partition.bytes }
+
+pub fn locate(image: [u8], slot: Option<u64>) -> Partition fails { Error } {
+    let whole = Partition { slot: 0, kind: 0, is_active: false, start: 0, bytes: image.len() }
+    let refusal = (try Geometry.read(image)).err()
+    if slot == .Some(0) || (slot.is_none() && refusal.is_none()) { return whole }
+    let found = partitions(image) catch {
+        cause => {
+            if slot.is_none() && refusal is .Some(boot) && !(cause is .Gpt) { fail .Boot(boot) }
+            fail .Partition(cause)
+        },
+    }
+    if slot is .Some(wanted) {
+        let index = found.find_index({ partition => partition.slot == wanted }) ?? fail .Partition(.Slot(wanted))
+        return found[index]
+    }
+    let readable = [partition for partition in found if partition.is_readable(image)]
+    if readable.len() == 1 { return readable[0] }
+    fail .Partition(.Choose([partition.slot for partition in readable]))
+}
+
+pub fn Partition.is_fat(partition: Partition) -> bool {
+    match partition.kind & 0xef { 0 | 0x01 | 0x04 | 0x06 | 0x0b | 0x0c | 0x0e => true, _ => false }
+}
+
+pub fn Partition.is_readable(partition: Partition, image: [u8]) -> bool { (try Geometry.read(image[partition.start..partition.end()])).is_ok() }

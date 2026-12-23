@@ -1,0 +1,74 @@
+namespace atoll
+
+@derive(Copy, Eq)
+pub struct Run {
+    pub first: Cluster
+    pub count: u64
+}
+
+pub fn Run.last(run: Run) -> Cluster { Cluster { id: run.first.id + run.count - 1 } }
+
+@derive(Eq)
+pub struct Chain { pub runs: Vec<Run> = [] }
+
+@derive(Copy, Eq)
+pub struct Extent {
+    pub logical: u64
+    pub at: u64
+    pub clusters: u64
+    pub bytes: u64
+}
+
+pub fn Chain.len(chain: Chain) -> u64 {
+    let clusters: u64 = 0
+    for run in chain.runs { clusters += run.count }
+    clusters
+}
+
+pub fn Chain.is_empty(chain: Chain) -> bool { chain.runs.is_empty() }
+
+pub fn Chain.first(chain: Chain) -> Option<Cluster> {
+    if chain.runs.is_empty() { .None } else { .Some(chain.runs[0].first) }
+}
+
+pub fn Chain.last(chain: Chain) -> Option<Cluster> {
+    if chain.runs.is_empty() { .None } else { .Some(chain.runs[chain.runs.len() - 1].last()) }
+}
+
+pub fn Chain.append(mut chain: Chain, run: Run) {
+    if chain.last() is .Some(last) && last.id + 1 == run.first.id { chain.runs[chain.runs.len() - 1].count += run.count }
+    else { chain.runs.push(run) }
+}
+
+pub fn Chain.push(mut chain: Chain, cluster: Cluster) { chain.append(Run { first: cluster, count: 1 }) }
+
+pub fn Chain.extents(chain: Chain, g: Geometry, length: u64) -> Vec<Extent> {
+    let extents: Vec<Extent> = []
+    let logical: u64 = 0
+    for run in chain.runs {
+        let room = run.count * g.cluster_bytes()
+        let bytes = std.num.min(room, length.saturating_sub(logical))
+        extents.push(Extent { logical, at: g.offset_of(run.first), clusters: run.count, bytes })
+        logical += room
+    }
+    extents
+}
+
+pub fn Chain.window(chain: Chain, g: Geometry, from: u64, to: u64) -> Vec<Extent> {
+    let window: Vec<Extent> = []
+    for whole in chain.extents(g, to) {
+        let end = whole.logical + whole.bytes
+        if whole.bytes == 0 || end <= from { continue }
+        let logical = std.num.max(whole.logical, from)
+        let bytes = end - logical
+        window.push(Extent { logical, at: whole.at + logical - whole.logical, clusters: g.clusters_for(logical % g.cluster_bytes() + bytes), bytes })
+    }
+    window
+}
+
+pub fn Chain.offset(chain: Chain, g: Geometry, logical: u64) -> Option<u64> {
+    for extent in chain.extents(g, chain.len() * g.cluster_bytes()) {
+        if logical - extent.logical < extent.bytes { return .Some(extent.at + logical - extent.logical) }
+    }
+    .None
+}

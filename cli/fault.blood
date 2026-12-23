@@ -1,0 +1,31 @@
+namespace atoll.cli
+
+pub enum Fault {
+    Usage(str)
+    Volume { path: str, cause: atoll.Error }
+    Source { path: str, cause: SourceError }
+    Io(std.sys.IoError)
+}
+
+@derive(Copy)
+pub enum SourceError { NotAFile, TooLong(u64), NotText }
+
+pub fn Fault.status(fault: Fault) -> u8 { if fault is .Io(_) { 3 } else { 2 } }
+
+impl std.Show for Fault {
+    fn show(fault: Fault, mut out: str) {
+        match fault {
+            .Usage(message) => out.push(message),
+            .Volume { path, cause } => out.push("$path: $cause"),
+            .Source { path, cause } => {
+                out.push("$path ")
+                out.push(match cause {
+                    .NotAFile => "is not a regular file",
+                    .TooLong(limit) => "is longer than $limit bytes",
+                    .NotText => "is not UTF-8 text",
+                })
+            },
+            .Io(error) => out.push("${error.path}: ${error.kind.message()}"),
+        }
+    }
+}

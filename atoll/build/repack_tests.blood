@@ -1,0 +1,48 @@
+namespace atoll
+
+priv fn plan_for(profile: str) -> Plan fails { ProfileError } { Profile.parse(profile)?.plan(Tuning {})? }
+
+priv fn worn_image() -> Vec<u8> fails { Error, NameError } {
+    let image = blank_image("floppy:720")
+    folder(mut image, "/Long folder name")?
+    for name in ["A", "B", "C"] { put(mut image, "/Long folder name/$name", Vec.filled(200_000, name.byte(0)))? }
+    change(mut image, volume_of(image)?.remove("/Long folder name/A")?)
+    put(mut image, "/Long folder name/Signalling 🚦.dat", Vec.filled(300_000, 9u8))?
+    put(mut image, "/EMPTY", [])?
+    let hidden = AttributeChange { set: std.Flags8.of(.Hidden) }
+    change(mut image, volume_of(image)?.set("/EMPTY", hidden, .Some(Stamp { date: 9999, clock: 77 }))?)
+    change(mut image, volume_of(image)?.identify(.Set(Label.parse("WORN")?), .Some(7))?)
+    image
+}
+
+test "repacking between all widths changes nothing but the places" {
+    let worn = worn_image()?
+    let source = volume_of(worn)?
+    assert source.fragmentation().files == 1
+    for profile in ["floppy:1440", "fat16:4", "fat32:34"] {
+        let plan = plan_for(profile)?
+        let image = source.repack(source.pack(plan)?).image(plan.geometry)
+        let volume = volume_of(image)?
+        assert volume.faults.is_empty() && volume.fragmentation().files == 0 && compare(source, volume, .Everything).is_empty()
+        let back = plan_for("floppy:720")?
+        let again = volume.repack(volume.pack(back)?).image(back.geometry)
+        assert compare(source, volume_of(again)?, .Everything).is_empty()
+    }
+}
+
+test "a packed volume drops deleted slots and counts what it needs" {
+    let worn = worn_image()?
+    let packing = volume_of(worn)?.pack(plan_for("fat32:34")?)?
+    assert packing.root_slots == 5 && packing.root.count == 1 && packing.folder_bytes == 512
+    assert packing.used == 1 + 1 + 2 * 391 + 586 && packing.slack == 2 * 192 + 32
+}
+
+test "a volume that is too small is refused before anything is written" {
+    let worn = blank_image("floppy:1440")
+    put(mut worn, "/BIG", Vec.filled(1_000_000, 1u8))?
+    assert refusal(try volume_of(worn)?.pack(plan_for("floppy:720")?)) == "no room for 977 clusters, only 713 free"
+    let crowded = blank_image("fat16:4")
+    for i in 0..5 { put(mut crowded, "/${std.text.repeat("n", 250)}$i", [])? }
+    for i in 5..6 { put(mut crowded, "/${std.text.repeat("n", 250)}$i", [])? }
+    assert refusal(try volume_of(crowded)?.pack(plan_for("floppy:720")?)) == "the root directory has only 112 slots"
+}

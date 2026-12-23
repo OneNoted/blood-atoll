@@ -1,0 +1,22 @@
+namespace atoll
+
+priv fn header(rows: str, sizes: [u64]) -> str fails { Error } { Manifest.parse("volume\tfloppy:1440\n$rows")?.place(sizes)?.c_header()? }
+
+test "paths become C strings that no compiler misreads" {
+    assert c_string("/ñ1?\"\\") == "\"/\\303\\2611\\077\\042\\134\""
+}
+
+test "a header lists files, extents and the volume" {
+    let plan = Manifest.parse("volume\tfloppy:1440\ndir\t/D\nfile\tx\t/D/LOG")?.place([0, 530])?
+    plan.placed[1].chain = Chain { runs: [Run { first: Cluster { id: 7 }, count: 1 }, Run { first: Cluster { id: 2 }, count: 1 }] }
+    let text = plan.c_header()?
+    assert text.contains("#define ATOLL_FILE_COUNT 1u\n#define ATOLL_RUN_COUNT 2u\n#define ATOLL_SECTOR_BYTES 512u\n#define ATOLL_IMAGE_BYTES 1474560u\n")
+    assert text.contains("static const atoll_run atoll_runs[] = {\n    { 0u, 19456u, 512u },\n    { 512u, 16896u, 18u },\n};")
+    assert text.contains("{ \"/D/LOG\", 530u, 0u, 2u },") && text.starts_with("#ifndef ATOLL_IMAGE_H\n") && text.ends_with("#endif\n")
+}
+
+test "empty files need no extents, and folders alone make no header" {
+    let text = header("file\tZERO\t/ZERO", [0])?
+    assert text.contains("ATOLL_RUN_COUNT 0u") && text.contains("{ 0u, 0u, 0u },") && text.contains("{ \"/ZERO\", 0u, 0u, 0u }")
+    assert refusal(try header("dir\t/EMPTY", [0])).contains("at least one file")
+}

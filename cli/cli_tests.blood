@@ -1,0 +1,151 @@
+namespace atoll.cli
+
+priv const MANIFEST: str = "volume\tfloppy:720\t--label=TEST\ntime\t2024-06-30T06:02:09.10\ndir\t/docs\nfile\tdata/notes.txt\t/docs/My notes.txt\t+R\npin\t40\tdata/start.bin\t/START.BIN\nbad\t100\t2\n"
+
+priv fn atoll_in(line: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } {
+    std.sys.Stdio.Capture.clear_stdout()
+    std.sys.Stdio.Capture.clear_stderr()
+    let words = [word.replace("_", " ") for word in line.split_whitespace()]
+    let command = cli.parse_versioned<Command>("atoll", "atoll $VERSION", words) catch { usage => return cli.report(usage) }
+    run(command) catch {
+        fault => {
+            std.sys.Stdio.eprintln("$fault")
+            fault.status()
+        },
+    }
+}
+
+priv fn output_of(line: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.Malformed } {
+    let status = atoll_in(line)
+    if status == 0 { return std.sys.Stdio.Capture.stdout_text()? }
+    "$status ${std.sys.Stdio.Capture.stdout_text()?}${std.sys.Stdio.Capture.stderr_text()?}"
+}
+
+priv fn prepare() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("work/data")?
+    std.sys.Fs.write("work/test.atoll", std.bytes.of_str(MANIFEST))?
+    std.sys.Fs.write("work/data/notes.txt", std.bytes.of_str("some notes\n"))?
+    std.sys.Fs.write("work/data/start.bin", Vec.filled(600, 7))?
+}
+
+test "a manifest is planned, built and verified" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        prepare()?
+        let plan = output_of("build work/test.atoll")?
+        assert plan.starts_with("FAT12     737280 bytes, 1440 sectors of 512, 713 clusters of 1024, 112 root slots\n")
+        assert plan.ends_with("line\tkind\tsector\tclusters\truns\tbytes\tpath\n3\tdir\t14\t1\t1\t0\t/docs\n4\tfile\t16\t1\t1\t11\t/docs/My notes.txt\n5\tpin\t40\t1\t1\t600\t/START.BIN\n")
+        assert output_of("build work/test.atoll out.img")? == plan && std.sys.Fs.read("out.img")?.len() == 737_280
+        assert output_of("verify work/test.atoll out.img")? == "out.img matches in all 737280 bytes\n"
+        std.sys.Fs.write("work/data/notes.txt", std.bytes.of_str("some Notes\n"))?
+        assert output_of("verify work/test.atoll out.img")? == "1 out.img differs in 1 byte, the first at byte 8197, sector 16: 78 expected, 110 found\n"
+        assert output_of("build work/test.atoll out.img")? == "3 ${plan}out.img: File exists\n"
+    }
+}
+
+test "an image is looked at from every side" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        prepare()?
+        let _ = atoll_in("build work/test.atoll a.img")
+        let info = output_of("info a.img")?
+        assert info.contains("label     TEST\nserial    4154-4F4C\n") && info.contains("content   2 files, 1 folder, 611 bytes\n") && info.contains("fat2\t4\t6\t3\t1536\n")
+        assert output_of("check a.img")? == "sound: 2 files, 1 folder, 611 bytes\n"
+        assert output_of("list a.img")? == "kind\tbytes\tflags\tmodified\tpath\ndir\t0\t----D-\t2024-06-30T06:02:08\t/docs\nfile\t600\t-----A\t2024-06-30T06:02:08\t/START.BIN\nfile\t11\tR----A\t2024-06-30T06:02:08\t/docs/My notes.txt\n"
+        assert output_of("stat a.img /docs/my_notes.txt")?.contains("alias     MYNOTE~1.TXT\n") && output_of("stat a.img /START.BIN")?.ends_with("0\t20480\t40\t1\t600\n")
+        assert output_of("get a.img /docs/MYNOTE~1.TXT")? == "some notes\n" && output_of("get a.img /docs/MYNOTE~1.TXT --from 5 --length 3")? == "not"
+        assert output_of("extents a.img /START.BIN --from 590")? == "file_byte\timage_byte\tsector\tclusters\tbytes\n590\t21070\t41\t1\t10\n"
+        assert output_of("map a.img --first 13 --count 4")? == "first\tlast\tsectors\tkind\tfile_byte\tbytes\tpath\n13\t13\t1\troot\t-\t-\t-\n14\t15\t2\tdir\t0\t1024\t/docs\n16\t16\t1\tfile\t0\t11\t/docs/My notes.txt\n"
+        assert output_of("sector a.img 41")?.starts_with("sector 41, image bytes 20992 to 21503: file\ncluster 15, sector 1 of 2 in it\n/START.BIN from byte 512 on, 88 bytes used\n\n00005200  07 07")
+        assert output_of("sector a.img 3")?.contains("table entries 682 to 714\n") && output_of("sector a.img 1440")? == "2 the volume has the sectors 0 to 1439\n"
+        assert output_of("fragments a.img")? == "free       724992 bytes in 3 places\nlargest    627712 bytes from sector 214 on\nscattered  0 files and 0 folders, with 0 breaks\nslack      1437 bytes at the ends of files\n"
+    }
+}
+
+test "every change makes a new image, and none without a name for it" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        prepare()?
+        assert atoll_in("format fat16:4 0.img --label WORK --id 0123ABCD") == 0
+        assert output_of("mkdir 0.img /docs")?.starts_with("possible: would write ") && output_of("list 0.img")? == "kind\tbytes\tflags\tmodified\tpath\n"
+        for (i, line) in [(0u64, "mkdir IN /docs OUT"), (1, "put IN /docs/a_file.txt work/data/notes.txt OUT"), (2, "move IN /docs/a_file.txt /B.TXT OUT"), (3, "set IN /B.TXT OUT --attr=+H-A --at 2001-02-03T04:05:06"), (4, "put --replace IN /b.txt work/data/start.bin OUT"), (5, "remove IN /docs OUT"), (6, "label IN OUT --label DONE")] {
+            assert atoll_in(line.replace("IN", "$i.img").replace("OUT", "${i + 1}.img")) == 0
+        }
+        assert output_of("list 7.img")? == "kind\tbytes\tflags\tmodified\tpath\nfile\t600\t-H---A\t2001-02-03T04:05:06\t/B.TXT\n"
+        assert output_of("info 7.img")?.contains("label     DONE\nserial    0123-ABCD\n") && output_of("check 7.img")? == "sound: 1 file, 0 folders, 600 bytes\n"
+        assert output_of("compare 6.img 7.img --files")? == "the same: 1 file, 0 folders, 600 bytes\n" && output_of("compare 6.img 7.img")? == "1 label: \"WORK\" and \"DONE\"\n"
+        assert output_of("repack 7.img fat32:34 wide.img")?.contains("FAT32 ") && atoll_in("compare 7.img wide.img") == 0
+        assert output_of("remove 7.img /nope x.img")? == "2 7.img: there is no /nope\n" && !std.sys.Fs.exists("x.img")?
+    }
+}
+
+test "damage is named, repaired and recovered" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        prepare()?
+        let _ = atoll_in("build work/test.atoll a.img")
+        let bytes = std.sys.Fs.read("a.img")?
+        let second = bytes.clone()
+        bytes[512 + 3] = 0
+        std.sys.Fs.write("bad.img", bytes)?
+        assert output_of("check bad.img")?.starts_with("1 damage: the two allocation tables differ in 1 byte, the first at table byte 3\n")
+        assert output_of("audit bad.img")?.contains("cluster\ttable_1\ttable_2\n2\t3840 (illegal)\tend\n")
+        assert output_of("repair bad.img good.img")?.starts_with("2 say what to trust") && atoll_in("repair bad.img good.img --table 2") == 0
+        assert std.sys.Fs.read("good.img")? == second
+        second[7 * 512 + 64] = 0xe5
+        std.sys.Fs.write("lost.img", second)?
+        assert output_of("lost lost.img")?.contains("\twhole\tclosed\n") && atoll_in("reconnect lost.img /FOUND found.img") == 0
+        assert output_of("list found.img")?.contains("/FOUND/CL0000") && atoll_in("check found.img") == 0
+    }
+}
+
+test "partitions are listed, chosen and changed in place" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        prepare()?
+        let _ = atoll_in("build work/test.atoll a.img")
+        let disk = Vec.zeroed_u8(64 * 512)
+        disk.put_u16_le(510, 0xaa55)
+        for (at, start) in [(446u64, 64u32), (462, 64 + 1440)] {
+            disk[at + 4] = 1
+            disk.put_u32_le(at + 8, start)
+            disk.put_u32_le(at + 12, 1440)
+            disk.push_bytes(std.sys.Fs.read("a.img")?)
+        }
+        std.sys.Fs.write("disk.img", disk)?
+        assert output_of("volumes disk.img")?.contains("2\t01\tno\t770048\t737280\tFAT12, sound, 2 files, 1 folder, 611 bytes\n")
+        assert output_of("list disk.img")? == "2 disk.img: several partitions hold a FAT volume, choose one: 1, 2\n"
+        assert atoll_in("remove disk.img /START.BIN next.img -p 2") == 0 && std.sys.Fs.read("next.img")?.len() == disk.len()
+        assert atoll_in("import next.img one.img -p 1") == 0 && atoll_in("import next.img two.img -p 2") == 0
+        assert atoll_in("compare a.img one.img") == 0 && output_of("compare a.img two.img")? == "1 /START.BIN: only in the first image\n"
+    }
+}
+
+test "what cannot be done is said on one line" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        prepare()?
+        std.sys.Fs.write("empty", [])?
+        std.sys.Fs.symlink("notes.txt", "work/data/link.txt")?
+        std.sys.Fs.write("work/link.atoll", std.bytes.of_str("volume\tfloppy:720\nfile\tdata/link.txt\t/L"))?
+        assert output_of("info empty")? == "2 empty: not a FAT volume: shorter than a boot sector\n"
+        assert output_of("info nothing.img")? == "3 nothing.img: No such file or directory\n"
+        assert output_of("info work")? == "2 work is not a regular file\n"
+        assert output_of("build work/link.atoll")?.contains("is a link")
+        assert output_of("format floppy:100")? == "2 floppy:100: a floppy has 360, 720, 1200, 1440 or 2880 KiB\n"
+        assert output_of("format floppy:720 x.img --label A.B")? == "2 --label A.B: a misplaced space or dot\n"
+        assert atoll_in("nonsense") == 2 && atoll_in("get") == 2 && atoll_in("--help") == 0
+    }
+}
+
+test "a page carries the volume as data and cannot be broken out of" {
+    let page = page_of("{\"label\":\"</script><b>@@STYLE@@\"}")
+    assert page.contains("\\u003c/script>\\u003cb>@@STYLE@@") && page.starts_with("<!doctype html>") && page.contains(STYLE) && page.contains(SCRIPT)
+}
+
+test "the page in the program is the one in the viewer folder" {
+    provide { std.sys.Host } {
+        for (name, content) in [("frame.html", FRAME), ("atlas.css", STYLE), ("atlas.js", SCRIPT)] {
+            assert std.sys.Fs.read_text("viewer/$name")?.trim_end() == content
+        }
+    }
+}
+
+test "tables are aligned for people and tabbed for programs" {
+    let table = Table { columns: ["path", "bytes"], rows: [["/ö", "7"], ["/long", "-"]] }
+    assert table.aligned() == "path   bytes\n/ö         7\n/long      -" && table.tabbed() == "path\tbytes\n/ö\t7\n/long\t-"
+}

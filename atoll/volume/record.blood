@@ -1,0 +1,159 @@
+namespace atoll
+
+pub struct Record {
+    pub name: str
+    pub short: ShortName
+    pub slot: u64
+    pub long_slots: u64
+    pub attributes: std.Flags8<Attribute>
+    pub first: Option<Cluster>
+    pub size: u64
+    pub created: Stamp
+    pub modified: Stamp
+    pub accessed: Stamp
+}
+
+@derive(Copy, Eq)
+pub enum RecordFault { LongName(NameError), ShortName(NameError), StrayLongName, Attributes(u8), Label, Folder }
+
+impl std.Show for RecordFault {
+    fn show(fault: RecordFault, mut out: str) {
+        match fault {
+            .LongName(cause) | .ShortName(cause) => out.push("$cause"),
+            .StrayLongName => out.push("a long name without its file"),
+            .Attributes(bits) => out.push("unknown attribute bits $bits"),
+            .Label => out.push("a volume label that does not belong here"),
+            .Folder => out.push("a folder with a size or without a cluster"),
+        }
+    }
+}
+
+pub fn Record.is_folder(record: Record) -> bool { record.attributes.contains(.Folder) }
+
+@derive(Copy)
+pub struct RootLabel { pub slot: u64, pub label: Label }
+
+pub struct Listing {
+    pub records: Vec<Record> = []
+    pub label: Option<RootLabel> = .None
+    pub faults: Vec<(u64, RecordFault)> = []
+}
+
+pub const DELETED: u8 = 0xe5
+
+pub fn Listing.read(bytes: [u8], width: Width, start: u64) -> Listing {
+    let listing = Listing {}
+    let long_slots: u64 = 0
+    for slot in start..bytes.len() / RECORD {
+        let raw = bytes[slot * RECORD..(slot + 1) * RECORD]
+        if raw[0] == 0 { break }
+        if raw[11] == LONG_ATTRIBUTES && raw[0] != DELETED {
+            long_slots += 1
+            continue
+        }
+        if raw[0] == DELETED || raw[11] & 8 != 0 {
+            if long_slots > 0 { listing.faults.push((slot, .StrayLongName)) }
+            if raw[0] != DELETED { listing.read_label(raw, slot, width) }
+        } else { listing.read_record(bytes[(slot - long_slots) * RECORD..slot * RECORD], raw, slot, width) }
+        long_slots = 0
+    }
+    if long_slots > 0 { listing.faults.push((bytes.len() / RECORD - 1, .StrayLongName)) }
+    listing
+}
+
+priv fn Listing.read_label(mut listing: Listing, raw: [u8], slot: u64, width: Width) {
+    let label = Label.read(raw)
+    let is_plain = raw[11] & 16 == 0 && cluster_in(raw, width).is_none() && u32_at(raw, 28) == 0
+    if listing.label.is_some() || !is_plain || label.fault().is_some() || label.text() == "" { listing.faults.push((slot, .Label)) }
+    if listing.label.is_none() { listing.label = .Some(RootLabel { slot, label }) }
+}
+
+priv fn Listing.read_record(mut listing: Listing, parts: [u8], raw: [u8], slot: u64, width: Width) {
+    let short = ShortName.read(raw)
+    if short.fault() is .Some(cause) { listing.faults.push((slot, .ShortName(cause))) }
+    if raw[11] >= 64 { listing.faults.push((slot, .Attributes(raw[11] & 0xc0))) }
+    let name = short.text()
+    if !parts.is_empty() {
+        match (try read_long(parts, short)) {
+            .Ok(long) => { name = long.clone() },
+            .Err(cause) => { listing.faults.push((slot, .LongName(cause))) },
+        }
+    }
+    let record = Record {
+        name
+        short
+        slot
+        long_slots: parts.len() / RECORD
+        attributes: std.Flags8.from_bits_truncate(raw[11])
+        first: cluster_in(raw, width)
+        size: u32_at(raw, 28)
+        created: Stamp { date: std.bytes.load_u16_le(raw, 16), clock: std.bytes.load_u16_le(raw, 14), centiseconds: raw[13] }
+        modified: Stamp { date: std.bytes.load_u16_le(raw, 24), clock: std.bytes.load_u16_le(raw, 22) }
+        accessed: Stamp { date: std.bytes.load_u16_le(raw, 18) }
+    }
+    if record.is_folder() && (record.size != 0 || record.first.is_none()) { listing.faults.push((slot, .Folder)) }
+    listing.records.push(record)
+}
+
+pub fn cluster_in(raw: [u8], width: Width) -> Option<Cluster> {
+    let high = if width == .Fat32 { u16_at(raw, 20) & 0xfff } else { 0 }
+    let id = high << 16 | u16_at(raw, 26)
+    if id == 0 { .None } else { .Some(Cluster { id }) }
+}
+
+pub fn put_cluster(mut raw: Vec<u8>, at: u64, cluster: Option<Cluster>, width: Width) {
+    let id = if cluster is .Some(first) { first.id } else { 0 }
+    raw.put_u16_le(at + 26, (id & 0xffff).to_u16())
+    if width != .Fat32 { return }
+    raw.put_u16_le(at + 20, (u16_at(raw, at + 20) & 0xf000 | id >> 16).to_u16())
+}
+
+pub fn put_stamp(mut raw: Vec<u8>, at: u64, stamp: Stamp) {
+    raw[at + 13] = stamp.centiseconds
+    raw.put_u16_le(at + 14, stamp.clock)
+    raw.put_u16_le(at + 16, stamp.date)
+    raw.put_u16_le(at + 18, stamp.date)
+    raw.put_u16_le(at + 22, stamp.clock)
+    raw.put_u16_le(at + 24, stamp.date)
+}
+
+pub struct NewRecord {
+    pub name: Name
+    pub attributes: std.Flags8<Attribute>
+    pub first: Option<Cluster> = .None
+    pub size: u64 = 0
+    pub stamp: Stamp = EPOCH
+}
+
+pub fn NewRecord.push(record: NewRecord, width: Width, mut out: Vec<u8>) {
+    record.name.push_parts(mut out)
+    push_record(mut out, record.name.short.field, record.name.short.casing, record.attributes.bits())
+    let at = out.len() - RECORD
+    put_stamp(mut out, at, record.stamp)
+    put_cluster(mut out, at, record.first, width)
+    out.put_u32_le(at + 28, record.size.to_u32())
+}
+
+pub fn push_record(mut out: Vec<u8>, field: [u8; 11], casing: u8, attributes: u8) {
+    out.push_bytes(field)
+    out.push(attributes)
+    out.push(casing)
+    out.resize_u8(out.len() + 19, 0)
+}
+
+pub fn push_links(mut out: Vec<u8>, own: Cluster, parent: Option<Cluster>, stamp: Stamp, width: Width) {
+    for (field, target) in [(b".          ", Option.Some(own)), (b"..         ", parent)] {
+        push_record(mut out, field, 0, 16)
+        let at = out.len() - RECORD
+        put_stamp(mut out, at, stamp)
+        put_cluster(mut out, at, target, width)
+    }
+}
+
+pub fn links_agree(bytes: [u8], own: Cluster, parent: Option<Cluster>, width: Width) -> bool {
+    if bytes.len() < 2 * RECORD { return false }
+    let dot = bytes[..RECORD]
+    let up = bytes[RECORD..2 * RECORD]
+    dot.starts_with(b".          \x10") && up.starts_with(b"..         \x10") && cluster_in(dot, width) == .Some(own)
+        && cluster_in(up, width) == parent && u32_at(dot, 28) == 0 && u32_at(up, 28) == 0
+}

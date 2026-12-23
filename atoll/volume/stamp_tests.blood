@@ -1,0 +1,34 @@
+namespace atoll
+
+test "creation keeps hundredths, modification every other second" {
+    let stamp = Stamp.parse("2000-02-29T23:59:59.99")?
+    assert stamp.centiseconds == 199 && stamp.text(.Centisecond) == "2000-02-29T23:59:59.99"
+    let raw = short_record("TIME    TXT", 32, 24, 4, 12)
+    put_stamp(mut raw, 0, stamp)
+    let record = Listing.read(raw, .Fat12, 0).records[0].clone()
+    assert record.created == stamp && record.modified.text(.Second) == "2000-02-29T23:59:58" && record.accessed.text(.Day) == "2000-02-29"
+    assert raw[12] == 24 && raw[26] == 4 && raw[28] == 12
+}
+
+test "the calendar of FAT runs from 1980 to 2107" {
+    assert Stamp.parse("1980-01-01T00:00:00")? == EPOCH
+    assert Stamp.parse("2107-12-31T23:59:59.99")?.text(.Centisecond) == "2107-12-31T23:59:59.99"
+    for text in [
+        "1979-12-31T00:00:00", "2108-01-01T00:00:00", "2100-02-29T00:00:00", "2025-11-31T00:00:00", "2024-00-01T00:00:00", "2024-02-30T12:15:12"
+        "2024-06-01T23:59:60", "2024-01-01T00:00:00Z", "2024-01-01 12:00:00", "2024-01-01T24:00:00", "2024-01-01T09:00:00.1", "0000"
+    ] { assert (try Stamp.parse(text)).is_err() }
+}
+
+test "no time is a dash and an impossible one says so" {
+    assert NEVER.text(.Second) == "-"
+    for stamp in [Stamp { clock: 1 }, Stamp { date: 33, centiseconds: 200 }, Stamp { date: 33, clock: 31 }, Stamp { date: 33, clock: 65535 }, Stamp { date: 511 }] {
+        assert stamp.text(.Centisecond) == "invalid"
+    }
+}
+
+test "attribute changes touch only the letters they name" {
+    let change = AttributeChange.parse("+hs-a")?
+    assert attribute_text(change.apply(std.Flags8.from_bits_truncate(48))) == "-HS-D-"
+    assert attribute_text(std.Flags8.all()) == "RHSVDA"
+    for text in ["", "R", "RH", "+", "++H", "-r+", "-R+r", "+D", "-V", "-s+A-S", "+A,B"] { assert (try AttributeChange.parse(text)).is_err() }
+}

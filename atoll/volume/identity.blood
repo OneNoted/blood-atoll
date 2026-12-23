@@ -1,0 +1,42 @@
+namespace atoll
+
+pub struct Identity {
+    pub oem: str
+    pub heads: u64
+    pub track: u64
+    pub serial: Option<u32> = .None
+    pub has_label: bool = false
+    pub label: Option<Label> = .None
+}
+
+priv const HAS_SERIAL: u8 = 0x28
+pub const HAS_LABEL: u8 = 0x29
+
+pub fn Width.identity_at(width: Width) -> u64 { if width == .Fat32 { 66 } else { 38 } }
+
+pub fn Identity.read(boot: [u8], width: Width) -> Identity {
+    let at = width.identity_at()
+    let kind = boot[at]
+    let label = Label.read(boot[at + 5..])
+    Identity {
+        oem: printable(boot[3..11])
+        heads: u16_at(boot, 26)
+        track: u16_at(boot, 24)
+        serial: if kind == HAS_SERIAL || kind == HAS_LABEL { .Some(std.bytes.load_u32_le(boot, at + 1)) } else { .None }
+        has_label: kind == HAS_LABEL
+        label: if kind == HAS_LABEL && label != UNNAMED { .Some(label) } else { .None }
+    }
+}
+
+pub fn serial_text(serial: u32) -> str {
+    let digits = std.text.fmt_hex_u64_upper(serial.to_u64(), 8)
+    "${digits[..4]}-${digits[4..]}"
+}
+
+priv fn printable(field: [u8]) -> str {
+    let text = ""
+    for byte in unpadded(field) {
+        if byte < ' ' || byte > '~' || byte == '\\' { text.push("\\x${std.text.fmt_hex_u64_upper(byte.to_u64(), 2)}") } else { text.push_byte(byte) }
+    }
+    text
+}

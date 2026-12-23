@@ -1,0 +1,198 @@
+namespace atoll
+
+@derive(Copy, Eq)
+pub enum Mode { Add, Replace }
+
+pub fn Volume.put(volume: Volume, path: str, content: [u8], mode: Mode) -> Draft fails { Error } {
+    if content.len() > std.u32.MAX.to_u64() { fail .TooLarge(content.len()) }
+    if mode == .Replace { return volume.replace(path, content)? }
+    let r = volume.revise()?
+    let place = volume.vacant(path)?
+    let chain = r.allocate(r.geometry.clusters_for(content.len()))?
+    r.draft.fill(r.geometry, chain, content)
+    let record = NewRecord {
+        name: volume.free_name(place)?
+        attributes: std.Flags8.of(.Archive)
+        first: chain.first()
+        size: content.len()
+    }
+    r.enter(volume, place.folder, path, record)?
+    r.finish(volume)
+}
+
+pub fn Volume.make_folder(volume: Volume, path: str) -> Draft fails { Error } {
+    let r = volume.revise()?
+    let place = volume.vacant(path)?
+    let chain = r.allocate(1)?
+    let first = chain.runs[0].first
+    let links: Vec<u8> = []
+    push_links(mut links, first, volume.link_to(place.folder), EPOCH, r.geometry.width)
+    links.resize_u8(r.geometry.cluster_bytes(), 0)
+    r.draft.fill(r.geometry, chain, links)
+    r.enter(volume, place.folder, path, NewRecord { name: volume.free_name(place)?, attributes: std.Flags8.of(.Folder), first: .Some(first) })?
+    r.finish(volume)
+}
+
+priv fn Volume.vacant(volume: Volume, path: str) -> Place fails { Error } {
+    let place = volume.place(path)?
+    if volume.find(path) is .Some(_) { fail .Exists(path.clone()) }
+    place
+}
+
+priv fn Revision.enter(mut r: Revision, volume: Volume, index: Option<u64>, path: str, record: NewRecord) fails { Error } {
+    let folder = volume.folder(index)
+    let records: Vec<u8> = []
+    record.push(r.geometry.width, mut records)
+    r.insert(mut folder, path, records)?
+    r.save(move folder)
+}
+
+priv fn Volume.writable(volume: Volume, path: str) -> u64 fails { Error } {
+    let _ = volume.place(path)?
+    let index = volume.entry(path)?
+    if volume.contents.entries[index].record.attributes.contains(.ReadOnly) { fail .ReadOnly(path.clone()) }
+    index
+}
+
+priv fn Volume.replace(volume: Volume, path: str, content: [u8]) -> Draft fails { Error } {
+    let r = volume.revise()?
+    let index = volume.writable(path)?
+    let entry = volume.contents.entries[index]
+    if entry.is_folder() { fail .IsAFolder(entry.path.clone()) }
+    r.release(entry.chain)
+    let chain = r.allocate(r.geometry.clusters_for(content.len()))?
+    r.draft.fill(r.geometry, chain, content)
+    r.draft.erase(r.geometry, r.table.unused(entry.chain))
+    let folder = volume.folder(entry.parent)
+    let at = entry.record.slot * RECORD
+    folder.bytes[at + 11] = entry.record.attributes.with(.Archive).bits()
+    put_cluster(mut folder.bytes, at, chain.first(), r.geometry.width)
+    folder.bytes.put_u32_le(at + 28, content.len().to_u32())
+    r.save(move folder)
+    r.finish(volume)
+}
+
+priv fn Table.unused(table: Table, chain: Chain) -> Chain {
+    let unused = Chain {}
+    for run in chain.runs {
+        for id in run.first.id..=run.last().id { if table.link(Cluster { id }) == .Free { unused.push(Cluster { id }) } }
+    }
+    unused
+}
+
+pub fn Volume.remove(volume: Volume, path: str) -> Draft fails { Error } {
+    let r = volume.revise()?
+    let index = volume.writable(path)?
+    let entry = volume.contents.entries[index]
+    if volume.contents.entries.any({ child => child.parent == .Some(index) }) { fail .NotEmpty(entry.path.clone()) }
+    r.release(entry.chain)
+    r.draft.erase(r.geometry, entry.chain)
+    let folder = volume.folder(entry.parent)
+    folder.erase(entry.record)
+    r.save(move folder)
+    r.finish(volume)
+}
+
+pub fn Volume.move_entry(volume: Volume, path: str, to: str) -> Draft fails { Error } {
+    let r = volume.revise()?
+    let index = volume.writable(path)?
+    let entry = volume.contents.entries[index]
+    let place = volume.destination(index, to)?
+    let name = volume.free_name(place)?
+    let folder = volume.folder(entry.parent)
+    let records: Vec<u8> = []
+    name.push_parts(mut records)
+    let at = entry.record.slot * RECORD
+    let record = folder.bytes[at..at + RECORD].to_vec()
+    let _ = std.slice.copy_from(mut record[..11], name.short.field)
+    record[12] = record[12] & 0xe7 | name.short.casing
+    records.push_bytes(record)
+    folder.erase(entry.record)
+    if place.folder != entry.parent {
+        r.save(move folder)
+        folder = volume.folder(place.folder)
+        if entry.is_folder() { r.relink(volume, entry, volume.link_to(place.folder)) }
+    }
+    r.insert(mut folder, to, records)?
+    r.save(move folder)
+    r.finish(volume)
+}
+
+priv fn Revision.relink(mut r: Revision, volume: Volume, entry: Entry, parent: Option<Cluster>) {
+    let at = r.geometry.offset_of(entry.chain.runs[0].first) + RECORD
+    let up = volume.image[at..at + RECORD].to_vec()
+    put_cluster(mut up, 0, parent, r.geometry.width)
+    r.draft.write(at, up)
+}
+
+priv fn Volume.destination(volume: Volume, index: u64, to: str) -> Place fails { Error } {
+    let entry = volume.contents.entries[index]
+    let place = volume.place(to)?
+    let path = "${volume.contents.path_of(place.folder)}/${place.name}"
+    if path == entry.path { fail .Unmoved(path) }
+    if volume.find(to) is .Some(found) && found != index { fail .Exists(to.clone()) }
+    let inside = "${entry.path}/"
+    if path.starts_with(inside) { fail .Inside { path: entry.path.clone(), into: to.clone() } }
+    let depth = path.split("/").len() - 1
+    for child in volume.contents.entries {
+        if !child.path.starts_with(inside) { continue }
+        let is_deep = child.depth - entry.depth + depth > MOST_DEPTH || child.path.len() - entry.path.len() + path.len() > MOST_PATH
+        if is_deep { fail .Deep(child.path.clone()) }
+    }
+    place
+}
+
+pub fn Volume.set(volume: Volume, path: str, change: AttributeChange, at: Option<Stamp>) -> Draft fails { Error } {
+    volume.require_sound()?
+    let _ = volume.place(path)?
+    let index = volume.entry(path)?
+    let attributes = volume.contents.entries[index].record.attributes
+    let offset = volume.record_offset(index)
+    let record = volume.image[offset..offset + RECORD].to_vec()
+    if at is .Some(stamp) {
+        if attributes.contains(.ReadOnly) && !change.clear.contains(.ReadOnly) { fail .ReadOnly(path.clone()) }
+        put_stamp(mut record, 0, stamp)
+    }
+    record[11] = change.apply(attributes).bits()
+    Draft { writes: [Write { at: offset, bytes: record }] }
+}
+
+@derive(Copy)
+pub enum LabelChange { Keep, Clear, Set(Label) }
+
+pub fn Volume.identify(volume: Volume, label: LabelChange, serial: Option<u32>) -> Draft fails { Error } {
+    let r = volume.revise()?
+    let g = volume.geometry
+    let at = g.width.identity_at()
+    let boot = volume.image[..BOOT].to_vec()
+    if boot[at] != HAS_LABEL { fail .NoIdentity }
+    if serial is .Some(number) { boot.put_u32_le(at + 1, number) }
+    if !(label is .Keep) {
+        let wanted: Option<Label> = if label is .Set(text) { .Some(text) } else { .None }
+        let _ = std.slice.copy_from(mut boot[at + 5..at + 16], (wanted ?? UNNAMED).field)
+        r.relabel(volume, wanted)?
+    }
+    if g.backup is .Some(sector) { r.draft.write(sector * g.sector_bytes, boot.clone()) }
+    r.draft.write(0, boot)
+    r.finish(volume)
+}
+
+priv fn Revision.relabel(mut r: Revision, volume: Volume, label: Option<Label>) fails { Error } {
+    let folder = volume.folder(.None)
+    if volume.contents.label is .Some(root) {
+        let at = root.slot * RECORD
+        if label is .Some(name) { let _ = std.slice.copy_from(mut folder.bytes[at..at + 11], name.field) }
+        else {
+            std.slice.fill(mut folder.bytes[at..at + RECORD], 0)
+            folder.bytes[at] = DELETED
+        }
+    } else if label is .Some(name) { r.insert(mut folder, "/", name.record())? } else { return }
+    r.save(move folder)
+}
+
+pub fn Label.record(label: Label) -> Vec<u8> {
+    let record: Vec<u8> = []
+    push_record(mut record, label.field, 0, 8)
+    put_stamp(mut record, 0, EPOCH)
+    record
+}

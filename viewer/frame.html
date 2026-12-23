@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
 <title>Atoll · Volume explorer</title>
-<style>@@ATOLL@@</style>
+<style>@@STYLE@@</style>
 </head>
 <body>
 <header>
@@ -27,6 +27,7 @@
     </div>
     <dl id="metrics"></dl>
   </section>
+  <ul id="problems" aria-label="Problems" hidden></ul>
   <div class="layout">
     <aside class="card">
       <div class="row heading"><h2>Entries</h2><span class="count" id="count"></span></div>
@@ -93,7 +94,7 @@
     <span id="footnote"></span>
   </footer>
 </main>
-<script type="application/json" id="volume">@@ATOLL@@</script>
-<script>@@ATOLL@@</script>
+<script type="application/json" id="volume">@@VOLUME@@</script>
+<script>@@SCRIPT@@</script>
 </body>
 </html>

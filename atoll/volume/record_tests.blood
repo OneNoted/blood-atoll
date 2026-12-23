@@ -1,0 +1,64 @@
+namespace atoll
+
+priv fn problems(bytes: [u8]) -> Vec<RecordFault> { [fault.1 for fault in Listing.read(bytes, .Fat12, 0).faults] }
+
+test "records, labels and deleted slots are told apart" {
+    let raw = short_record("WORK BENCH ", 8, 0, 0, 0)
+    raw.push_bytes(Vec.filled(32, DELETED))
+    let short = ShortName { field: b"DOC     TXT", casing: 16 }
+    Name { short, long: .Some("Document.txt") }.push_parts(mut raw)
+    raw.push_bytes(short_record("DOC     TXT", 32, 16, 5, 120))
+    raw.push_bytes(Vec.zeroed_u8(32))
+    raw.push_bytes(short_record("STALE      ", 32, 0, 3, 7))
+    let listing = Listing.read(raw, .Fat12, 0)
+    assert listing.faults.is_empty() && listing.records.len() == 1
+    assert listing.label is .Some(root) && root.label.text() == "WORK BENCH" && root.slot == 0
+    let record = listing.records[0]
+    assert record.name == "Document.txt" && record.short.text() == "DOC.txt" && record.slot == 3 && record.long_slots == 1
+    assert record.size == 120 && record.first == .Some(Cluster { id: 5 })
+}
+
+test "damaged records are named and still listed" {
+    assert problems(short_record("A/B     BIN", 0, 0, 0, 0)) == [.ShortName(.Byte('/'))]
+    assert problems(short_record("A B        ", 0, 0, 0, 0)) == [.ShortName(.Dot)]
+    assert problems(short_record("           ", 32, 0, 0, 0)) == [.ShortName(.Length)]
+    assert problems(short_record("FOLD       ", 16, 0, 0, 0)) == [.Folder]
+    assert problems(short_record("ITEM       ", 64, 0, 0, 0)) == [.Attributes(64)]
+    assert Listing.read(short_record("A/B     BIN", 0, 0, 0, 0), .Fat12, 0).records[0].name == "A_B.BIN"
+}
+
+test "a long name belongs only to the record right behind it" {
+    let parts: Vec<u8> = []
+    Name { short: ShortName { field: b"GARDEN~1TXT" }, long: .Some("Garden plans.txt") }.push_parts(mut parts)
+    assert problems(parts) == [.StrayLongName]
+    let deleted = parts.clone()
+    deleted.push_bytes(Vec.filled(32, DELETED))
+    assert problems(deleted) == [.StrayLongName]
+    let label = parts.clone()
+    label.push_bytes(short_record("LABEL      ", 8, 0, 0, 0))
+    assert problems(label) == [.StrayLongName]
+    let other = parts.clone()
+    other.push_bytes(short_record("OTHER   TXT", 32, 0, 0, 0))
+    assert problems(other) == [.LongName(.Checksum)] && Listing.read(other, .Fat12, 0).records[0].name == "OTHER.TXT"
+}
+
+test "only FAT32 reads the high half of a cluster number" {
+    let raw = short_record("BIN     DAT", 32, 0, 3, 10)
+    raw.put_u16_le(20, 1)
+    assert cluster_in(raw, .Fat16) == .Some(Cluster { id: 3 }) && cluster_in(raw, .Fat32) == .Some(Cluster { id: 65_539 })
+    raw.put_u16_le(20, 0xa002)
+    put_cluster(mut raw, 0, .Some(Cluster { id: 31 }), .Fat32)
+    assert u16_at(raw, 20) == 0xa000
+    put_cluster(mut raw, 0, .Some(Cluster { id: 131_081 }), .Fat32)
+    assert u16_at(raw, 20) == 0xa002 && u16_at(raw, 26) == 9
+    put_cluster(mut raw, 0, .Some(Cluster { id: 512 }), .Fat16)
+    assert u16_at(raw, 20) == 0xa002 && u16_at(raw, 26) == 512
+}
+
+test "a new folder points at itself and at its parent" {
+    let raw: Vec<u8> = []
+    push_links(mut raw, Cluster { id: 66_001 }, .Some(Cluster { id: 80_003 }), EPOCH, .Fat32)
+    assert raw.len() == 64 && links_agree(raw, Cluster { id: 66_001 }, .Some(Cluster { id: 80_003 }), .Fat32)
+    assert !links_agree(raw, Cluster { id: 66_001 }, .None, .Fat32) && !links_agree(raw, Cluster { id: 465 }, .Some(Cluster { id: 80_003 }), .Fat32)
+    assert !links_agree(raw[..32], Cluster { id: 66_001 }, .Some(Cluster { id: 80_003 }), .Fat32)
+}

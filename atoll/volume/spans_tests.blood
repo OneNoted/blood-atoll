@@ -1,0 +1,41 @@
+namespace atoll
+
+priv fn scattered() -> Vec<u8> {
+    let raw = short_record("SAMPLE  BIN", 32, 0, 6, 0)
+    raw.put_u32_le(28, 1500)
+    floppy_with([raw], [(6, to(3)), (3, to(4)), (4, .End), (5, .Bad)])
+}
+
+test "every sector belongs to exactly one span" {
+    for image in [scattered(), blank_image("fat16:5"), blank_image("fat32:35")] {
+        let volume = Volume.open(image)?
+        let at: u64 = 0
+        for span in volume.spans() {
+            assert span.start == at && span.sectors > 0
+            at = span.end()
+        }
+        assert at == volume.geometry.sectors
+    }
+}
+
+test "spans of a scattered file know their place in the file" {
+    let spans = Volume.open(scattered())?.spans()
+    let kinds = [span.holding for span in spans]
+    assert kinds == [.Reserved, .Table(.First), .Table(.Second), .Root, .Free, .Entry(0), .Bad, .Entry(0), .Free]
+    assert spans[5].logical == 512 && spans[5].bytes == 988 && spans[7].logical == 0 && spans[7].bytes == 512
+    assert span_at(spans, 0).get()?.holding == .Reserved && span_at(spans, 10).get()?.holding == .Table(.Second)
+    assert span_at(spans, 36).get()?.holding == .Bad && span_at(spans, 2880).is_none()
+}
+
+test "a cut span keeps count of the bytes that are used" {
+    let span = Span { start: 108, sectors: 8, holding: .Entry(0), logical: 4096, bytes: 1301 }
+    assert span.cut(110, 111, 512) == Span { start: 110, sectors: 1, holding: .Entry(0), logical: 5120, bytes: 277 }
+    assert span.cut(111, 117, 512).bytes == 0 && span.cut(111, 117, 512).sectors == 5
+    assert span.cut(0, 110, 512).bytes == 1024
+}
+
+test "fragmentation counts gaps, breaks and unused ends" {
+    let found = Volume.open(scattered())?.fragmentation()
+    assert found.holes == 2 && found.free == 2843 && found.largest == .Some(Run { first: Cluster { id: 7 }, count: 2842 })
+    assert found.files == 1 && found.breaks == 1 && found.slack == 36 && found.worst == .Some(.Entry(0))
+}

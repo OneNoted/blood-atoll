@@ -1,0 +1,30 @@
+namespace atoll.cli
+
+pub struct Opened {
+    pub path: str
+    pub image: [u8]
+    pub base: u64
+    pub volume: atoll.Volume
+}
+
+pub fn Disk.with<R>(disk: Disk, body: Opened -> R fails E) -> R needs { std.sys.Fs } fails { Fault, E } {
+    let map = map_image(disk.image)?
+    defer { let _ = try map.close() }
+    let image = map.view_of()
+    let partition = disk.locate(image)?
+    let bytes = image[partition.start..partition.end()]
+    let volume = atoll.Volume.open(bytes) catch { cause => fail .Volume { path: disk.image.clone(), cause: .Boot(cause) } }
+    body(Opened { path: disk.image.clone(), image, base: partition.start, volume })?
+}
+
+pub fn Disk.locate(disk: Disk, image: [u8]) -> atoll.Partition fails { Fault } {
+    atoll.locate(image, disk.partition) catch { cause => fail .Volume { path: disk.image.clone(), cause } }
+}
+
+pub fn Opened.entry(opened: Opened, path: str) -> u64 fails { Fault } {
+    opened.volume.entry(path) catch { cause => fail .Volume { path: opened.path.clone(), cause } }
+}
+
+pub fn Opened.save(opened: Opened, out: OutImage, move result: Result<atoll.Draft, atoll.Error>) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    save_draft(out, opened.image, opened.base, opened.settled(move result)?)?
+}

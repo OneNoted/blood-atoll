@@ -1,0 +1,20 @@
+namespace atoll.cli
+
+pub fn save_page(opened: Opened, contents: Contents, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let page = page_of(opened.snapshot(contents)?)
+    save_new(out, page)?
+    say("$out: ${page.len()} bytes")?
+}
+
+pub fn page_of(json: str) -> str {
+    let page = ""
+    for part in FRAME.split("@@") {
+        match part {
+            "STYLE" => page.push(STYLE),
+            "SCRIPT" => page.push(SCRIPT),
+            "VOLUME" => page.push(json.replace("<", "\\u003c")),
+            markup => page.push(markup),
+        }
+    }
+    page
+}

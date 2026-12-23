@@ -1,0 +1,29 @@
+namespace atoll
+
+pub struct Write { pub at: u64, pub bytes: Vec<u8> }
+
+pub struct Draft { pub writes: Vec<Write> = [] }
+
+pub fn Draft.write(mut draft: Draft, at: u64, move bytes: Vec<u8>) { draft.writes.push(Write { at, bytes }) }
+
+pub fn Draft.erase(mut draft: Draft, g: Geometry, chain: Chain) {
+    for run in chain.runs { draft.write(g.offset_of(run.first), Vec.zeroed_u8(run.count * g.cluster_bytes())) }
+}
+
+pub fn Draft.fill(mut draft: Draft, g: Geometry, chain: Chain, content: [u8]) {
+    for extent in chain.extents(g, content.len()) {
+        let bytes = content[extent.logical..extent.logical + extent.bytes].to_vec()
+        bytes.resize_u8(extent.clusters * g.cluster_bytes(), 0)
+        draft.write(extent.at, bytes)
+    }
+}
+
+pub fn Draft.apply(draft: Draft, mut image: [u8]) {
+    for write in draft.writes { let _ = std.slice.copy_from(mut image[write.at..write.at + write.bytes.len()], write.bytes) }
+}
+
+pub fn Draft.image(draft: Draft, g: Geometry) -> Vec<u8> {
+    let image = Vec.zeroed_u8(g.bytes())
+    draft.apply(mut image)
+    image
+}

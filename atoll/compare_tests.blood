@@ -1,0 +1,29 @@
+namespace atoll
+
+priv fn differing(a: [u8], b: [u8], scope: Scope) -> str fails { Error } { std.text.join(["$difference" for difference in compare(volume_of(a)?, volume_of(b)?, scope)], "\n") }
+
+test "every kind of difference is named" {
+    let a = blank_image("floppy:720")
+    folder(mut a, "/D")?
+    for name in ["/D/same", "/D/short", "/D/gone", "/D/time"] { put(mut a, name, b"content of a file")? }
+    let b = a.clone()
+    change(mut b, volume_of(b)?.put("/D/short", b"content", .Replace)?)
+    change(mut b, volume_of(b)?.put("/D/same", b"content Of a file", .Replace)?)
+    change(mut b, volume_of(b)?.remove("/D/gone")?)
+    folder(mut b, "/new")?
+    let hidden = AttributeChange { set: std.Flags8.of(.Hidden) }
+    change(mut b, volume_of(b)?.set("/D/time", hidden, .Some(Stamp { date: 40, centiseconds: 1 }))?)
+    change(mut b, volume_of(b)?.identify(.Set(Label.parse("B")?), .Some(1))?)
+    assert differing(a, a, .Everything)? == ""
+    assert differing(a, b, .Files)? == "/D/same: different from byte 8 on\n/D/short: 17 and 7 bytes\n/D/gone: only in the first image\n/new: only in the second image"
+    assert differing(a, b, .Everything)?.starts_with("label: \"\" and \"B\"\nserial number: 4154-4F4C and 0000-0001\n")
+    assert differing(a, b, .Everything)?.contains("/D/time: attributes -----A and -H---A\n/D/time: creation time\n/D/time: modification time\n/D/time: access time")
+}
+
+test "a file and a folder of the same name are not compared further" {
+    let a = blank_image("floppy:720")
+    let b = a.clone()
+    folder(mut a, "/X")?
+    put(mut b, "/X", b"x")?
+    assert differing(a, b, .Everything)? == "/X: a file in one image and a folder in the other"
+}

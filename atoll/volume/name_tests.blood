@@ -1,0 +1,86 @@
+namespace atoll
+
+priv fn chosen(text: str, taken: [str]) -> Name fails { NameError } {
+    let names: std.BTreeSet<str> = std.BTreeSet.new()
+    for name in taken { let _ = names.insert(name.clone()) }
+    Name.choose(text, names)?
+}
+
+priv fn long_and_back(text: str) -> str fails { NameError } {
+    let name = Name { short: ShortName { field: b"GARDEN~1TXT" }, long: .Some(text.clone()) }
+    let parts: Vec<u8> = []
+    name.push_parts(mut parts)
+    read_long(parts, name.short)?
+}
+
+test "names that fit into 8.3 need no long name" {
+    for text in ["README", "map.bin", "TEST.txt", "trace.LOG", "a-b_0.123", "12345678.XYZ", "readme.md"] {
+        let name = chosen(text, [])?
+        assert name.long.is_none() && name.short.text() == text
+    }
+    assert chosen("readme.md", [])?.short == ShortName { field: b"README  MD ", casing: 24 }
+}
+
+test "everything else gets a long name and a numbered alias" {
+    for text in ["A/_", "x.aBC", "Notes.txt", "one.blood", "123456789", "A..B", ".bin", "HI B"] { assert ShortName.exact(text).is_none() }
+    let name = chosen("ReadMe.md", [])?
+    assert name.long == .Some("ReadMe.md") && name.short.field == b"README~1MD "
+    let taken = ["REPORT~$i.TXT" for i in 1..10]
+    assert chosen("Report Index.txt", taken)?.short.field == b"REPOR~10TXT"
+    assert chosen("Guide.book.html", taken)?.short.field == b"GUIDEB~1HTM"
+}
+
+test "devices and characters that DOS cannot store are refused" {
+    for text in ["CON.txt", "aux.data", "com1 .log", "LPt3", "NUL"] { assert (try chosen(text, [])).err() == .Some(.Device) }
+    for text in ["bad*", "a/b", "bad:name"] { assert (try chosen(text, [])).err() is .Some(.Character(_)) }
+    for text in ["x.", "tail ", "bad.", ".", ".."] { assert (try chosen(text, [])).err() == .Some(.Ending) }
+    assert (try chosen("", [])).err() == .Some(.Length)
+}
+
+test "long names survive, whatever falls on the border of thirteen characters" {
+    for text in ["a", "garden notes.txt", "123456789.csv", "123456789012🌱.txt", "測定値.csv", std.text.repeat("A", 26), std.text.repeat("é", 255)] {
+        assert long_and_back(text)? == text
+    }
+    assert (try chosen(std.text.repeat("🌱", 128), [])).err() == .Some(.Length)
+}
+
+test "the parts of a long name lie as DOS expects them" {
+    let short = ShortName { field: b"GARDEN~1TXT" }
+    let parts: Vec<u8> = []
+    Name { short, long: .Some("garden notes.txt") }.push_parts(mut parts)
+    assert short.checksum() == 215 && parts[13] == 215 && parts[45] == 215
+    assert parts[0] == 66 && parts[32] == 1
+    assert u16_at(parts, 1) == 't' && u16_at(parts, 7) == 0 && u16_at(parts, 9) == 0xffff
+    assert u16_at(parts, 33) == 'g' && u16_at(parts, 62) == '.'
+}
+
+test "damage to a long name is found" {
+    let short = ShortName { field: b"GARDEN~1TXT" }
+    for (at, byte, expected) in [(0u64, 2u8, NameError.Sequence), (26, 5, .Sequence), (13, 0, .Checksum), (9, 0, .Padding), (2, 216, .Surrogate), (2, 220, .Surrogate)] {
+        let parts: Vec<u8> = []
+        Name { short, long: .Some("garden notes.txt") }.push_parts(mut parts)
+        parts[at] = byte
+        assert (try read_long(parts, short)).err() == .Some(expected)
+    }
+}
+
+test "aliases are read in code page 850" {
+    let raw = short_record("CAFE    TXT", 32, 24, 0, 0)
+    raw[3] = 144
+    assert ShortName.read(raw).text() == "café.txt"
+    raw[0] = 183
+    assert ShortName.read(raw).text() == "àafé.txt"
+}
+
+test "a first byte of 5 stands for E5" {
+    let raw = short_record("ABC        ", 0, 0, 0, 0)
+    raw[0] = 5
+    assert ShortName.read(raw).text() == "ÕBC" && ShortName.read(raw).fault() == .None
+    raw[8] = 5
+    assert ShortName.read(raw).fault() == .Some(.Byte(5))
+}
+
+test "labels are upper case, at most eleven characters and never NO NAME" {
+    assert Label.parse("abc 12")?.field == b"ABC 12     "
+    for text in ["", " leading", "trailing ", "NO NAME", "BAD.NAME", "longer than eleven", "A/B", "A\nB", "ÉCOLE"] { assert (try Label.parse(text)).is_err() }
+}

@@ -1,0 +1,56 @@
+namespace atoll.cli
+
+pub fn say(text: str) needs { std.sys.Stdio } fails { Fault } { print("$text\n")? }
+
+pub fn print(bytes: [u8]) needs { std.sys.Stdio } fails { Fault } {
+    std.sys.Stdio.write_out(bytes) catch { error => fail .Io(error.with_path("standard output")) }
+}
+
+pub fn map_image(path: str) -> std.ReadMap needs { std.sys.Fs } fails { Fault } {
+    try {
+        let fd = std.sys.Fs.open(path, .ReadNonBlock)?
+        defer std.sys.Fs.close_quiet(move fd)
+        if std.sys.Fs.stat_fd(fd)?.kind is .File { std.sys.Fs.mmap_ro_fd(fd)? } else { fail .Source { path: path.clone(), cause: .NotAFile } }
+    } catch {
+        std.sys.IoError { kind, .. } => fail .Io(std.sys.IoError { kind, path: path.clone() }),
+        fault => fail fault,
+    }
+}
+
+pub fn read_file(path: str, limit: u64) -> Vec<u8> needs { std.sys.Fs } fails { Fault } {
+    let map = map_image(path)?
+    defer { let _ = try map.close() }
+    if map.len() > limit { fail .Source { path: path.clone(), cause: .TooLong(limit) } }
+    map.view_of().to_vec()
+}
+
+pub fn read_text(path: str, limit: u64) -> str needs { std.sys.Fs } fails { Fault } {
+    let bytes = read_file(path, limit)?
+    std.text.from_utf8(bytes) catch { std.Malformed { .. } => fail .Source { path: path.clone(), cause: .NotText } }
+}
+
+pub fn save_new(path: str, bytes: [u8]) needs { std.sys.Fs } fails { Fault } {
+    create(path, bytes, bytes.len(), 0, []) catch { error => fail .Io(error.with_path(path)) }
+}
+
+pub fn save_blank(path: str, length: u64, draft: atoll.Draft) needs { std.sys.Fs } fails { Fault } {
+    create(path, [], length, 0, draft.writes) catch { error => fail .Io(error.with_path(path)) }
+}
+
+pub fn save_changed(path: str, image: [u8], base: u64, draft: atoll.Draft) needs { std.sys.Fs } fails { Fault } {
+    create(path, image, image.len(), base, draft.writes) catch { error => fail .Io(error.with_path(path)) }
+}
+
+priv fn create(path: str, start: [u8], length: u64, base: u64, writes: [atoll.Write]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .CreateNew)?
+    errdefer { let _ = try std.sys.Fs.remove(path) }
+    defer std.sys.Fs.close(move fd)?
+    std.sys.Fs.write_all(fd, start)?
+    if length > start.len() { std.sys.Fs.truncate(fd, length)? }
+    for write in writes { write_whole(fd, base + write.at, write.bytes)? }
+}
+
+priv fn write_whole(fd: std.os.Fd, at: u64, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let done: u64 = 0
+    while done < bytes.len() { done += std.sys.Fs.write_at(fd, at + done, bytes[done..])? }
+}

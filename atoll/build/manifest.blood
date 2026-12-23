@@ -1,0 +1,173 @@
+namespace atoll
+
+pub enum Supply { Folder, File(str), Pinned { source: str, sector: u64 } }
+
+pub struct Item {
+    pub line: u64
+    pub path: str
+    pub supply: Supply
+    pub attributes: std.Flags8<Attribute>
+    pub stamp: Stamp
+}
+
+pub fn Item.is_folder(item: Item) -> bool { item.supply is .Folder }
+
+pub fn Item.source(item: Item) -> Option<str> {
+    match item.supply { .Folder => .None, .File(source) | .Pinned { source, .. } => .Some(source.clone()) }
+}
+
+@derive(Copy)
+pub struct BadRange { pub line: u64, pub run: Run }
+
+pub struct Manifest {
+    pub blank: Blank
+    pub items: Vec<Item> = []
+    pub bad: Vec<BadRange> = []
+}
+
+pub enum ManifestError {
+    NoVolume
+    Kind(str)
+    Fields { kind: str, expected: str }
+    Byte(u8)
+    TooLong
+    Destination(str)
+    Source(str)
+    Attributes(str)
+    Stamp(str)
+    Number(str)
+    Option(str)
+    Profile(ProfileError)
+    Name { name: str, cause: NameError }
+    Parent(str)
+    Taken(str)
+    RootFull(u64)
+    Range
+    Pin(u64)
+    Overlap(Cluster)
+    NoRoom(NoRoom)
+    TooManySlots
+}
+
+impl std.Show for ManifestError {
+    fn show(error: ManifestError, mut out: str) {
+        match error {
+            .NoVolume => out.push("the first line has to be: volume, a tab, and floppy:1440 or the like"),
+            .Kind(word) => out.push("\"$word\" is not dir, file, pin, time or bad"),
+            .Fields { kind, expected } => out.push("$kind takes $expected, with one tab between them"),
+            .Byte(byte) => out.push("unexpected control byte $byte"),
+            .TooLong => out.push("more than $MOST_LINE bytes in a line or $MOST_ITEMS files and folders"),
+            .Destination(path) => out.push("\"$path\" is not a path from the root, such as /FOLDER/FILE.TXT"),
+            .Source(path) => out.push("\"$path\" is not a file below the folder of the manifest"),
+            .Attributes(text) => out.push("\"$text\" is no change of attributes, such as +RH-A"),
+            .Stamp(text) => out.push("\"$text\" is no time from 1980 to 2107, such as 2024-06-30T06:02:09"),
+            .Number(text) => out.push("\"$text\" is not a number"),
+            .Option(text) => out.push("cannot use the volume option $text"),
+            .Profile(cause) => out.push("$cause"),
+            .Name { name, cause } => out.push("\"$name\": $cause"),
+            .Parent(path) => out.push("declare the folder $path before what goes into it"),
+            .Taken(name) => out.push("the name $name is already taken in this folder"),
+            .RootFull(slots) => out.push("the root directory has only $slots slots"),
+            .Range => out.push("the clusters lie outside the volume"),
+            .Pin(sector) => out.push("sector $sector does not start a cluster of the volume"),
+            .Overlap(cluster) => out.push("cluster ${cluster.id} is already taken"),
+            .NoRoom(room) => out.push("$room"),
+            .TooManySlots => out.push("a folder cannot hold more than $MOST_SLOTS slots"),
+        }
+    }
+}
+
+priv const MOST_LINE: u64 = 4096
+priv const MOST_ITEMS: u64 = 4096
+
+pub fn Manifest.parse(text: str) -> Manifest fails { Error } {
+    let lines = text.lines()
+    if lines.is_empty() { fail .Manifest { line: 1, cause: .NoVolume } }
+    let blank = parse_volume(lines[0]) catch { cause => fail .Manifest { line: 1, cause } }
+    let manifest = Manifest { blank }
+    let stamp = EPOCH
+    for i in 1..lines.len() {
+        if lines[i] == "" { continue }
+        manifest.add_line(lines[i], i + 1, mut stamp) catch { cause => fail .Manifest { line: i + 1, cause } }
+    }
+    manifest
+}
+
+priv fn fields_of(line: str) -> Vec<str> fails { ManifestError } {
+    if line.len() > MOST_LINE { fail .TooLong }
+    for byte in std.bytes.of_str(line) { if (byte < ' ' && byte != '\t') || byte == 127 { fail .Byte(byte) } }
+    line.split("\t")
+}
+
+priv fn parse_volume(line: str) -> Blank fails { ManifestError } {
+    let fields = fields_of(line)?
+    if fields.len() < 2 || fields[0] != "volume" { fail .NoVolume }
+    let label: Option<Label> = .None
+    let serial: Option<u32> = .None
+    let tuning = Tuning {}
+    for i in 2..fields.len() {
+        let option = fields[i].clone()
+        let std.text.Pair { before: key, after: value } = option.split_once("=") catch { _ => fail .Option(option) }
+        match key {
+            "--label" => { label = .Some(Label.parse(value) catch { cause => fail .Name { name: value.clone(), cause } }) },
+            "--id" => { serial = .Some(parse_serial(value) catch { _ => fail .Option(option) }) },
+            "--align" => { tuning.align = .Some(number(value)?) },
+            "--cluster" => { tuning.cluster_bytes = .Some(number(value)?) },
+            "--slots" => { tuning.slots = .Some(number(value)?) },
+            _ => fail .Option(option),
+        }
+    }
+    let plan = try { Profile.parse(fields[1])?.plan(tuning)? } catch { cause => fail .Profile(cause) }
+    let blank = Blank { plan, label }
+    if serial is .Some(id) { blank.serial = id }
+    blank
+}
+
+priv fn number(text: str) -> u64 fails { ManifestError } { std.num.parse_u64(text) catch { _ => fail .Number(text.clone()) } }
+
+priv fn Manifest.add_line(mut m: Manifest, line: str, at: u64, mut stamp: Stamp) fails { ManifestError } {
+    let fields = fields_of(line)?
+    let count = fields.len()
+    match fields[0] {
+        "time" => {
+            if count != 2 { fail .Fields { kind: "time", expected: "one time" } }
+            stamp = Stamp.parse(fields[1]) catch { _ => fail .Stamp(fields[1].clone()) }
+        },
+        "bad" => {
+            if count != 3 { fail .Fields { kind: "bad", expected: "the first cluster and how many" } }
+            let run = Run { first: Cluster { id: number(fields[1])? }, count: number(fields[2])? }
+            m.bad.push(BadRange { line: at, run })
+        },
+        "dir" => {
+            if count != 2 && count != 3 { fail .Fields { kind: "dir", expected: "a path, and attributes if needed" } }
+            m.add_item(at, fields[1], .Folder, fields.get_cloned(2), stamp)?
+        },
+        "file" => {
+            if count != 3 && count != 4 { fail .Fields { kind: "file", expected: "a source, a path, and attributes if needed" } }
+            m.add_item(at, fields[2], .File(source(fields[1])?), fields.get_cloned(3), stamp)?
+        },
+        "pin" => {
+            if count != 4 && count != 5 { fail .Fields { kind: "pin", expected: "a sector, a source, a path, and attributes if needed" } }
+            m.add_item(at, fields[3], .Pinned { source: source(fields[2])?, sector: number(fields[1])? }, fields.get_cloned(4), stamp)?
+        },
+        word => fail .Kind(word.clone()),
+    }
+}
+
+priv fn source(path: str) -> str fails { ManifestError } {
+    let is_confined = !path.contains("\\") && !path.contains(":") && path.split("/").all({ part => part != "" && part != "." && part != ".." })
+    if is_confined { path.clone() } else { fail .Source(path.clone()) }
+}
+
+priv fn Manifest.add_item(mut m: Manifest, line: u64, path: str, move supply: Supply, letters: Option<str>, stamp: Stamp) fails { ManifestError } {
+    if m.items.len() == MOST_ITEMS { fail .TooLong }
+    if !path.starts_with("/") || path.ends_with("/") || path.contains("//") || path.len() > MOST_PATH || path.split("/").len() > MOST_DEPTH + 1 {
+        fail .Destination(path.clone())
+    }
+    let attributes: std.Flags8<Attribute> = std.Flags8.of(if supply is .Folder { .Folder } else { .Archive })
+    if letters is .Some(text) {
+        let change = AttributeChange.parse(text) catch { _ => fail .Attributes(text.clone()) }
+        attributes = change.apply(attributes)
+    }
+    m.items.push(Item { line, path: path.clone(), supply, attributes, stamp })
+}

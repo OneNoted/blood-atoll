@@ -1,0 +1,101 @@
+namespace atoll
+
+@derive(Copy, Eq)
+pub enum RepairError { OneTable, Same, NoSummary, NoSpareBoot, NotTheSpare(u64), NothingLost, NotLost(Cluster), NotWhole(Cluster) }
+
+impl std.Show for RepairError {
+    fn show(error: RepairError, mut out: str) {
+        match error {
+            .OneTable => out.push("the volume has only one allocation table"),
+            .Same => out.push("nothing to repair: both copies are the same already"),
+            .NoSummary => out.push("the volume has no FSInfo sector"),
+            .NoSpareBoot => out.push("only a FAT32 volume keeps a second boot sector"),
+            .NotTheSpare(at) => out.push("the boot sector at byte $at does not say that its copy is there"),
+            .NothingLost => out.push("no lost chains to reconnect"),
+            .NotLost(cluster) => out.push("no lost chain starts at cluster ${cluster.id}"),
+            .NotWhole(cluster) => out.push("the lost chain at cluster ${cluster.id} is not whole: it shares clusters, runs in a circle or is cut off"),
+        }
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Repair { Table(Side), Boot(u64), Counts }
+
+pub fn repair(image: [u8], what: Repair) -> Draft fails { Error } {
+    match what {
+        .Table(side) => repair_table(image, side)?,
+        .Boot(at) => repair_boot(image, at)?,
+        .Counts => repair_counts(image)?,
+    }
+}
+
+priv fn open(image: [u8], boot_at: u64, side: Side) -> Volume fails { Error } {
+    Volume.open_with(image, boot_at, side) catch { cause => fail .Boot(cause) }
+}
+
+priv fn repair_table(image: [u8], trusted: Side) -> Draft fails { Error } {
+    let volume = open(image, 0, trusted)?
+    if !volume.geometry.mirrored { fail .Repair(.OneTable) }
+    volume.require_but({ fault => fault is .Tables { .. } })?
+    if Table.read(volume.image, volume.geometry, trusted.other()).bytes == volume.table.bytes { fail .Repair(.Same) }
+    let draft = Draft {}
+    draft.write_table(volume.table, volume.image)
+    draft
+}
+
+priv fn repair_boot(image: [u8], at: u64) -> Draft fails { Error } {
+    let volume = open(image, at, .First)?
+    let g = volume.geometry
+    let .Some(sector) = g.backup else { fail .Repair(.NoSpareBoot) }
+    let spare = sector * g.sector_bytes
+    if at != 0 && at != spare { fail .Repair(.NotTheSpare(at)) }
+    volume.require_but({ fault => fault is .BackupBoot(_) })?
+    let target = if at == 0 { spare } else { 0 }
+    let trusted = image[at..at + BOOT]
+    if image[target..target + BOOT] == trusted { fail .Repair(.Same) }
+    Draft { writes: [Write { at: target, bytes: trusted.to_vec() }] }
+}
+
+priv fn repair_counts(image: [u8]) -> Draft fails { Error } {
+    let volume = open(image, 0, .First)?
+    let g = volume.geometry
+    let .Some(sector) = g.info else { fail .Repair(.NoSummary) }
+    volume.require_but({ fault => fault is .Summary(_) })?
+    let draft = Draft {}
+    for (number, is_spare) in [(Option.Some(sector), false), (g.backup_info(), true)] {
+        let .Some(at) = number else { continue }
+        let old = volume.image[at * g.sector_bytes..][..BOOT]
+        if is_spare && Summary.read(old).is_none() { continue }
+        let fresh = old.to_vec()
+        let _ = std.slice.copy_from(mut fresh[..4], b"RRaA")
+        let _ = std.slice.copy_from(mut fresh[484..488], b"rrAa")
+        let _ = std.slice.copy_from(mut fresh[488..496], volume.table.summary())
+        let _ = std.slice.copy_from(mut fresh[508..512], b"\0\0\x55\xaa")
+        if fresh.view_of() != old { draft.write(at * g.sector_bytes, fresh) }
+    }
+    if draft.writes.is_empty() { fail .Repair(.Same) }
+    draft
+}
+
+pub struct BootCopy { pub at: u64, pub reading: Result<Geometry, BootError> }
+
+pub fn boot_copies(image: [u8]) -> Vec<BootCopy> {
+    let places: Vec<u64> = [0, 6 * 512, 6 * 1024, 6 * 2048, 6 * 4096]
+    if (try Geometry.read(image)).ok() is .Some(g) && g.backup is .Some(sector) && !places.contains(sector * g.sector_bytes) {
+        places.push(sector * g.sector_bytes)
+    }
+    [read_copy(image, at) for at in places if at + BOOT <= image.len()]
+}
+
+priv fn read_copy(image: [u8], at: u64) -> BootCopy { BootCopy { at, reading: try Geometry.read(image[at..at + BOOT]) } }
+
+@derive(Copy, Eq)
+pub struct Drift { pub cluster: Cluster, pub first: Link, pub second: Link }
+
+pub fn Volume.drift(volume: Volume) -> Vec<Drift> {
+    if !volume.geometry.mirrored { return [] }
+    let a = Table.read(volume.image, volume.geometry, .First)
+    let b = Table.read(volume.image, volume.geometry, .Second)
+    let clusters = [Cluster { id } for id in FIRST_CLUSTER.id..volume.geometry.clusters + FIRST_CLUSTER.id if a.entry(id) != b.entry(id)]
+    [Drift { cluster, first: a.link(cluster), second: b.link(cluster) } for cluster in clusters]
+}

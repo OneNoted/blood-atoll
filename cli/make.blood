@@ -1,0 +1,109 @@
+namespace atoll.cli
+
+priv const MOST_MANIFEST: u64 = 1 << 20
+
+pub fn Shape.plan(shape: Shape) -> atoll.Plan fails { Fault } {
+    let tuning = atoll.Tuning { cluster_bytes: shape.cluster, align: shape.align, slots: shape.slots }
+    try { atoll.Profile.parse(shape.profile)?.plan(tuning)? } catch { cause => fail .Usage("${shape.profile}: $cause") }
+}
+
+pub fn format(shape: Shape, out: OutImage, label: Option<str>, id: Option<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let blank = atoll.Blank { plan: shape.plan()? }
+    if label is .Some(text) { blank.label = .Some(parse_label(text)?) }
+    if id is .Some(text) { blank.serial = parse_id(text)? }
+    show_plan(blank.plan.geometry)?
+    if out.out is .Some(path) { save_blank(path, blank.plan.geometry.bytes(), blank.draft())? }
+}
+
+priv fn show_plan(g: atoll.Geometry) needs { std.sys.Stdio } fails { Fault } {
+    say(layout_text(g))?
+    say("")?
+    regions(g).show()?
+}
+
+struct Job {
+    placement: atoll.Placement
+    contents: Vec<Vec<u8>>
+}
+
+priv fn ManifestFile.load(file: ManifestFile) -> Job needs { std.sys.Fs } fails { Fault } {
+    let path = file.manifest
+    let text = read_text(path, MOST_MANIFEST)?
+    let manifest = atoll.Manifest.parse(text) catch { cause => fail .Volume { path: path.clone(), cause } }
+    let base = path[..path.rfind("/") ?? 0].clone()
+    let limit = manifest.blank.plan.geometry.bytes()
+    let contents: Vec<Vec<u8>> = []
+    for item in manifest.items {
+        contents.push(if item.source() is .Some(source) { read_below(base, source, limit)? } else { [] })
+    }
+    let sizes = [content.len() for content in contents]
+    let placement = manifest.place(sizes) catch { cause => fail .Volume { path: path.clone(), cause } }
+    Job { placement, contents }
+}
+
+priv fn read_below(base: str, source: str, limit: u64) -> Vec<u8> needs { std.sys.Fs } fails { Fault } {
+    let path = std.path.join(base, source)
+    let at = base.clone()
+    for part in source.split("/") {
+        at = std.path.join(at, part)
+        let found = std.sys.Fs.lstat(at) catch { error => fail .Io(error.with_path(at)) }
+        if found.kind is .Symlink { fail .Usage("$at is a link, and a manifest uses only what lies below its own folder") }
+    }
+    read_file(path, limit)?
+}
+
+pub fn build(file: ManifestFile, out: OutImage) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let job = file.load()?
+    let g = job.placement.table.geometry
+    show_plan(g)?
+    let table = Table { columns: ["line", "kind", "sector", "clusters", "runs", "bytes", "path"] }
+    for i in 0..job.placement.items.len() {
+        let item = job.placement.items[i]
+        let chain = job.placement.placed[i].chain
+        let kind = match item.supply { .Folder => "dir", .File(_) => "file", .Pinned { .. } => "pin" }
+        let sector = if chain.first() is .Some(first) { "${g.sector_of(first)}" } else { "-" }
+        table.rows.push(["${item.line}", kind, sector, "${chain.len()}", "${chain.runs.len()}", "${job.contents[i].len()}", item.path.clone()])
+    }
+    say("")?
+    table.show()?
+    if out.out is .Some(path) { save_blank(path, g.bytes(), job.placement.draft(job.contents))? }
+}
+
+pub fn verify(file: ManifestFile, image: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let job = file.load()?
+    let g = job.placement.table.geometry
+    let map = map_image(image)?
+    defer { let _ = try map.close() }
+    if map.len() != g.bytes() {
+        say("$image has ${map.len()} bytes instead of ${g.bytes()}")?
+        return 1
+    }
+    let expected = job.placement.draft(job.contents).image(g)
+    let .Some((count, at)) = atoll.differences(expected, map.view_of()) else {
+        say("$image matches in all ${g.bytes()} bytes")?
+        return 0
+    }
+    say("$image differs in ${atoll.counted(count, "byte")}, the first at byte $at, sector ${at / g.sector_bytes}: ${expected[at]} expected, ${map.view_of()[at]} found")?
+    1
+}
+
+pub fn firmware(file: ManifestFile, out: Option<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let job = file.load()?
+    let header = job.placement.c_header() catch { cause => fail .Volume { path: file.manifest.clone(), cause } }
+    let .Some(path) = out else { return print(header)? }
+    save_new(path, header)?
+    say("$path: ${header.len()} bytes")?
+}
+
+pub fn repack(opened: Opened, shape: Shape, out: OutImage) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let plan = shape.plan()?
+    let g = plan.geometry
+    let packing = opened.settled(try opened.volume.pack(plan))?
+    show_plan(g)?
+    let free = g.clusters - packing.used
+    say("")?
+    say("content   ${content_text(opened.volume)}")?
+    say("used      ${packing.used * g.cluster_bytes()} bytes in ${atoll.counted(packing.used, "cluster")}, ${packing.slack} bytes at the ends of files")?
+    say("free      ${free * g.cluster_bytes()} bytes in ${atoll.counted(free, "cluster")}")?
+    if out.out is .Some(path) { save_blank(path, g.bytes(), opened.volume.repack(packing))? }
+}

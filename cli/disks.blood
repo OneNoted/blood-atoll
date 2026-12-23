@@ -1,0 +1,39 @@
+namespace atoll.cli
+
+pub fn show_volumes(image: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let map = map_image(image)?
+    defer { let _ = try map.close() }
+    let bytes = map.view_of()
+    let whole = atoll.locate(bytes, .Some(0)) catch { cause => fail .Volume { path: image.clone(), cause } }
+    let found: Vec<atoll.Partition> = [whole]
+    if (try atoll.Geometry.read(bytes)).is_err() {
+        found = atoll.partitions(bytes) catch { cause => fail .Volume { path: image.clone(), cause: .Partition(cause) } }
+    }
+    let table = Table { columns: ["partition", "type", "active", "start", "bytes", "content"] }
+    for partition in found {
+        let content = match (try atoll.Volume.open(bytes[partition.start..partition.end()])) {
+            .Ok(volume) => "${volume.geometry.width}, ${if volume.is_sound() { "sound" } else { "damaged" }}, ${content_text(volume)}",
+            .Err(cause) => if partition.is_fat() { "$cause" } else { "not FAT" },
+        }
+        let kind = if partition.slot == 0 { "-" } else { std.text.fmt_hex_u64(partition.kind.to_u64(), 2) }
+        table.rows.push(["${partition.slot}", kind, if partition.is_active { "yes" } else { "no" }, "${partition.start}", "${partition.bytes}", content])
+    }
+    table.show()?
+}
+
+pub fn import(opened: Opened, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    save_new(out, opened.volume.image)?
+    say("$out: ${layout_text(opened.volume.geometry)}")?
+}
+
+pub fn Opened.snapshot(opened: Opened, contents: Contents) -> str fails { Fault } {
+    let inclusion: atoll.Inclusion = if contents.all { .Everything } else if contents.include.is_empty() { .Nothing } else { .Files(contents.include.clone()) }
+    std.json.encode(opened.settled(try opened.volume.snapshot(inclusion))?)
+}
+
+pub fn save_snapshot(opened: Opened, contents: Contents, out: Option<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let json = opened.snapshot(contents)?
+    let .Some(path) = out else { return say(json)? }
+    save_new(path, json)?
+    say("$path: ${json.len()} bytes")?
+}

@@ -1,0 +1,78 @@
+namespace atoll
+
+@derive(Copy, Eq)
+pub enum ChainFault {
+    Outside(u64)
+    Loop(Cluster)
+    Shared(Cluster)
+    Broken { at: Cluster, link: Link }
+    Length { needed: u64, found: u64 }
+}
+
+impl std.Show for ChainFault {
+    fn show(fault: ChainFault, mut out: str) {
+        match fault {
+            .Outside(cluster) => out.push("starts outside the volume, at cluster $cluster"),
+            .Loop(cluster) => out.push("runs in a circle at cluster ${cluster.id}"),
+            .Shared(cluster) => out.push("shares cluster ${cluster.id} with an earlier entry"),
+            .Broken { at, link } => {
+                out.push("is cut off after cluster ${at.id}, where the table ")
+                out.push(match link { .Free => "says free", .Bad => "says bad", _ => "holds no cluster of this volume" })
+            },
+            .Length { needed, found } => out.push("needs ${counted(needed, "cluster")} and has $found"),
+        }
+    }
+}
+
+@derive(Eq)
+pub enum Fault {
+    Tables { bytes: u64, first: u64 }
+    Media { boot: u8, table: u64 }
+    TableStart(u64)
+    Unclosed
+    DiskErrors
+    BackupBoot(u64)
+    Summary(u64)
+    FreeCount { claimed: u64, actual: u64 }
+    NextFree(u64)
+    BootLabel { boot: str, root: str }
+    FewClusters(u64)
+    IllegalLinks { count: u64, first: Cluster, value: u64 }
+    Record { folder: str, slot: u64, problem: RecordFault }
+    FolderLinks(str)
+    Chain { path: str, problem: ChainFault }
+    Twice(str)
+    Deep(str)
+    Oversized(str)
+    Crowded
+    Lost { clusters: u64, first: Cluster }
+}
+
+pub fn Fault.is_harmless(fault: Fault) -> bool { fault is .FreeCount { .. } | .NextFree(_) | .BootLabel { .. } | .FewClusters(_) }
+
+impl std.Show for Fault {
+    fn show(fault: Fault, mut out: str) {
+        match fault {
+            .Tables { bytes, first } => out.push("the two allocation tables differ in ${counted(bytes, "byte")}, the first at table byte $first"),
+            .Media { boot, table } => out.push("the boot sector says media $boot, the allocation table starts with $table"),
+            .TableStart(value) => out.push("the second table entry is $value instead of an end mark"),
+            .Unclosed => out.push("the volume was not closed properly"),
+            .DiskErrors => out.push("the volume is marked as having disk errors"),
+            .BackupBoot(sector) => out.push("the backup boot sector $sector differs from the first one"),
+            .Summary(sector) => out.push("sector $sector is not a valid FSInfo sector"),
+            .FreeCount { claimed, actual } => out.push("FSInfo claims $claimed free clusters, the table has $actual"),
+            .NextFree(cluster) => out.push("FSInfo points at cluster $cluster, which is outside the volume"),
+            .BootLabel { boot, root } => out.push("the boot sector is labelled \"$boot\", the root directory \"$root\""),
+            .FewClusters(clusters) => out.push("$clusters clusters are fewer than FAT32 should have; some systems read this as FAT16"),
+            .IllegalLinks { count, first, value } => out.push("${if count == 1 { "a table entry points" } else { "$count table entries point" }} nowhere: $value at cluster ${first.id}"),
+            .Record { folder, slot, problem } => out.push("$folder slot $slot: $problem"),
+            .FolderLinks(path) => out.push("$path: its . and .. entries do not match"),
+            .Chain { path, problem } => out.push("$path $problem"),
+            .Twice(path) => out.push("$path exists twice"),
+            .Deep(path) => out.push("$path is too deep to look into"),
+            .Oversized(path) => out.push("$path has more than $MOST_SLOTS slots"),
+            .Crowded => out.push("more than $MOST_ENTRIES files and folders, the rest is left out"),
+            .Lost { clusters, first } => out.push("${counted(clusters, "cluster")} in use without belonging to anything, from ${first.id} on"),
+        }
+    }
+}

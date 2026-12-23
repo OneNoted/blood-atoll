@@ -1,0 +1,208 @@
+namespace atoll
+
+@derive(Copy, Eq, Ord, Hash)
+pub struct Cluster { pub id: u64 }
+
+pub const FIRST_CLUSTER: Cluster = Cluster { id: 2 }
+
+@derive(Copy, Eq)
+pub enum Width { Fat12, Fat16, Fat32 }
+
+impl std.Show for Width {
+    fn show(width: Width, mut out: str) { out.push("FAT${width.bits()}") }
+}
+
+pub fn Width.bits(width: Width) -> u64 {
+    match width { .Fat12 => 12, .Fat16 => 16, .Fat32 => 32 }
+}
+
+pub fn Width.reserved_from(width: Width) -> u64 {
+    match width { .Fat12 => 0xff0, .Fat16 => 0xfff0, .Fat32 => 0xfff_fff0 }
+}
+
+@derive(Copy, Eq)
+pub enum Root { Slots(u64), Chain(Cluster) }
+
+@derive(Copy, Eq)
+pub enum Side { First, Second }
+
+pub fn Side.other(side: Side) -> Side { if side == .First { .Second } else { .First } }
+
+pub fn Side.number(side: Side) -> u64 { if side == .First { 1 } else { 2 } }
+
+@derive(Eq)
+pub struct Geometry {
+    pub width: Width
+    pub sector_bytes: u64
+    pub cluster_sectors: u64
+    pub reserved: u64
+    pub mirrored: bool
+    pub table_sectors: u64
+    pub root: Root
+    pub sectors: u64
+    pub clusters: u64
+    pub media: u8
+    pub info: Option<u64>
+    pub backup: Option<u64>
+}
+
+pub const RECORD: u64 = 32
+pub const BOOT: u64 = 512
+
+priv const FAT16_CLUSTERS: u64 = 4085
+priv const FAT32_CLUSTERS: u64 = 65_525
+
+pub fn Geometry.bytes(g: Geometry) -> u64 { g.sectors * g.sector_bytes }
+
+pub fn Geometry.cluster_bytes(g: Geometry) -> u64 { g.cluster_sectors * g.sector_bytes }
+
+pub fn Geometry.clusters_for(g: Geometry, bytes: u64) -> u64 { (bytes + g.cluster_bytes() - 1) / g.cluster_bytes() }
+
+pub fn Geometry.tables(g: Geometry) -> Vec<Side> { if g.mirrored { [.First, .Second] } else { [.First] } }
+
+pub fn Geometry.table_bytes(g: Geometry) -> u64 { g.table_sectors * g.sector_bytes }
+
+pub fn Geometry.table_sector(g: Geometry, side: Side) -> u64 {
+    if side == .First { g.reserved } else { g.reserved + g.table_sectors }
+}
+
+pub fn Geometry.root_slots(g: Geometry) -> u64 { if g.root is .Slots(slots) { slots } else { 0 } }
+
+pub fn Geometry.root_sector(g: Geometry) -> u64 {
+    match g.root {
+        .Slots(_) => g.tables_end(),
+        .Chain(first) => g.sector_of(first),
+    }
+}
+
+pub fn Geometry.data_sector(g: Geometry) -> u64 {
+    g.tables_end() + g.root_slots() * RECORD / g.sector_bytes
+}
+
+priv fn Geometry.tables_end(g: Geometry) -> u64 { g.reserved + if g.mirrored { 2 * g.table_sectors } else { g.table_sectors } }
+
+pub fn Geometry.sector_of(g: Geometry, cluster: Cluster) -> u64 {
+    g.data_sector() + (cluster.id - FIRST_CLUSTER.id) * g.cluster_sectors
+}
+
+pub fn Geometry.offset_of(g: Geometry, cluster: Cluster) -> u64 { g.sector_of(cluster) * g.sector_bytes }
+
+pub fn Geometry.cluster_at(g: Geometry, sector: u64) -> Option<Cluster> {
+    if sector < g.data_sector() { return .None }
+    let index = (sector - g.data_sector()) / g.cluster_sectors
+    if index < g.clusters { .Some(Cluster { id: index + FIRST_CLUSTER.id }) } else { .None }
+}
+
+pub fn Geometry.end(g: Geometry) -> u64 { std.num.min(g.clusters + FIRST_CLUSTER.id, g.width.reserved_from()) }
+
+pub fn Geometry.holds(g: Geometry, cluster: Cluster) -> bool { cluster.id >= FIRST_CLUSTER.id && cluster.id < g.end() }
+
+@derive(Copy, Eq)
+pub enum BootError {
+    Short
+    Signature
+    SectorBytes(u64)
+    ClusterSectors(u64)
+    Reserved
+    Tables(u64)
+    Media(u8)
+    TableSectors
+    RootSlots(u64)
+    RootCluster(u64)
+    Data
+    Clusters { clusters: u64, width: Width }
+    TableTooSmall { clusters: u64 }
+    Summary
+    Version
+    Truncated { declared: u64, actual: u64 }
+}
+
+impl std.Show for BootError {
+    fn show(error: BootError, mut out: str) {
+        match error {
+            .Short => out.push("shorter than a boot sector"),
+            .Signature => out.push("no boot sector signature"),
+            .SectorBytes(bytes) => out.push("$bytes is not a sector size"),
+            .ClusterSectors(sectors) => out.push("$sectors is not a number of sectors for a cluster"),
+            .Reserved => out.push("no reserved sectors"),
+            .Tables(count) => out.push("$count allocation tables instead of one or two"),
+            .Media(media) => out.push("unknown media descriptor $media"),
+            .TableSectors => out.push("the allocation table has no size"),
+            .RootSlots(slots) => out.push("a root directory of $slots slots does not fill whole sectors"),
+            .RootCluster(cluster) => out.push("the root directory starts outside the volume, at cluster $cluster"),
+            .Data => out.push("no room for files after the tables"),
+            .Clusters { clusters, width } => out.push("$clusters clusters are too many for $width"),
+            .TableTooSmall(clusters) => out.push("the allocation table is too small for $clusters clusters"),
+            .Summary => out.push("the FSInfo or backup sector lies outside the reserved sectors"),
+            .Version => out.push("a FAT32 volume of an unknown version, or without mirrored tables"),
+            .Truncated { declared, actual } => out.push("the volume has $declared bytes, but only $actual are here"),
+        }
+    }
+}
+
+fn u16_at(bytes: [u8], at: u64) -> u64 { std.bytes.load_u16_le(bytes, at).to_u64() }
+
+fn u32_at(bytes: [u8], at: u64) -> u64 { std.bytes.load_u32_le(bytes, at).to_u64() }
+
+pub fn Geometry.read(boot: [u8]) -> Geometry fails { BootError } {
+    if boot.len() < BOOT { fail .Short }
+    if u16_at(boot, 510) != 0xaa55 { fail .Signature }
+    let tables = boot[16].to_u64()
+    if tables != 1 && tables != 2 { fail .Tables(tables) }
+    let slots = u16_at(boot, 17)
+    let small = u16_at(boot, 19)
+    let narrow = Geometry {
+        width: .Fat16
+        sector_bytes: u16_at(boot, 11)
+        cluster_sectors: boot[13].to_u64()
+        reserved: u16_at(boot, 14)
+        mirrored: tables == 2
+        table_sectors: u16_at(boot, 22)
+        root: .Slots(slots)
+        sectors: if small == 0 { u32_at(boot, 32) } else { small }
+        clusters: 0
+        media: boot[21]
+        info: .None
+        backup: .None
+    }
+    if narrow.table_sectors != 0 || slots != 0 { return narrow.settled()? }
+    if u16_at(boot, 40) != 0 || u16_at(boot, 42) != 0 { fail .Version }
+    let wide = Geometry {
+        width: .Fat32
+        table_sectors: u32_at(boot, 36)
+        root: .Chain(Cluster { id: u32_at(boot, 44) })
+        info: reserved_sector(u16_at(boot, 48))
+        backup: reserved_sector(u16_at(boot, 50))
+        ..narrow
+    }
+    wide.settled()?
+}
+
+priv fn reserved_sector(number: u64) -> Option<u64> { if number == 0 || number == 0xffff { .None } else { .Some(number) } }
+
+pub fn Geometry.settled(shape: Geometry) -> Geometry fails { BootError } {
+    let g = shape
+    match g.sector_bytes { 512 | 1024 | 2048 | 4096 => {}, bytes => fail .SectorBytes(bytes) }
+    if g.cluster_sectors.popcount() != 1 || g.cluster_bytes() > 65_536 { fail .ClusterSectors(g.cluster_sectors) }
+    if g.reserved == 0 { fail .Reserved }
+    if g.media != 0xf0 && g.media < 0xf8 { fail .Media(g.media) }
+    if g.table_sectors == 0 { fail .TableSectors }
+    if g.root_slots() * RECORD % g.sector_bytes != 0 { fail .RootSlots(g.root_slots()) }
+    if g.data_sector() >= g.sectors { fail .Data }
+    g.clusters = (g.sectors - g.data_sector()) / g.cluster_sectors
+    if g.clusters == 0 { fail .Data }
+    if g.width != .Fat32 {
+        g.width = if g.clusters < FAT16_CLUSTERS { .Fat12 } else { .Fat16 }
+        if g.clusters >= FAT32_CLUSTERS { fail .Clusters { clusters: g.clusters, width: .Fat16 } }
+    }
+    if g.clusters + FIRST_CLUSTER.id > Width.Fat32.reserved_from() { fail .Clusters { clusters: g.clusters, width: .Fat32 } }
+    if g.table_bytes() * 8 < (g.clusters + FIRST_CLUSTER.id) * g.width.bits() { fail .TableTooSmall(g.clusters) }
+    if g.root is .Chain(first) && !g.holds(first) { fail .RootCluster(first.id) }
+    if (g.info ?? 0) >= g.reserved || (g.backup ?? 0) >= g.reserved || (g.info.is_some() && g.info == g.backup) { fail .Summary }
+    g
+}
+
+pub fn Geometry.backup_info(g: Geometry) -> Option<u64> {
+    let sector = g.info? + g.backup?
+    if sector < g.reserved { .Some(sector) } else { .None }
+}

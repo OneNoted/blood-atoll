@@ -1,0 +1,43 @@
+namespace atoll
+
+priv fn documented() -> Vec<u8> fails { Error } {
+    let image = blank_image("floppy:1440")
+    folder(mut image, "/docs")?
+    put(mut image, "/docs/b.txt", b"hello")?
+    put(mut image, "/FREE", b"free")?
+    image
+}
+
+test "a snapshot names entries, parents and places" {
+    let volume = volume_of(documented()?)?
+    let snapshot = volume.snapshot(.Nothing)?
+    assert snapshot.schema == "atoll/2" && snapshot.files == 2 && snapshot.directories == 1 && snapshot.payload == 9 && snapshot.problems.is_empty()
+    let file = snapshot.entries[2].clone()
+    assert file.path == "/docs/b.txt" && file.id == 3 && file.parent == 1 && file.record == 33 * 512 + 2 * 32 && file.long_slots == 0
+    assert file.content == .None && snapshot.image.is_none()
+    let json = std.json.encode(snapshot)
+    assert json.starts_with("{\"schema\":\"atoll/2\",\"label\":\"\",\"serial\":1096044364,\"oem\":\"ATOLL\",\"bits\":12,\"sectorBytes\":512,") && !json.contains("\"content\"") && !json.contains("\"image\"")
+    let kinds = [span.kind for span in snapshot.spans]
+    assert kinds == [.Reserved, .Fat1, .Fat2, .Root, .Dir, .File, .File, .Free]
+}
+
+test "only chosen files are included" {
+    let volume = volume_of(documented()?)?
+    let snapshot = volume.snapshot(.Files(["/free"]))?
+    assert snapshot.entries[1].content == .Some("ZnJlZQ==") && snapshot.entries[2].content == .None
+    assert refusal(try volume.snapshot(.Files(["/docs"]))) == "/docs is a folder" && refusal(try volume.snapshot(.Files(["/none"]))) == "there is no /none"
+}
+
+test "a whole image is included without its empty sectors" {
+    let image = documented()?
+    let snapshot = volume_of(image)?.snapshot(.Everything)?
+    let copy = Vec.zeroed_u8(image.len())
+    for piece in snapshot.image.get()? {
+        let bytes = std.enc.base64_decode_vec(piece.data, .Standard)?
+        let _ = std.slice.copy_from(mut copy[piece.start * 512..piece.start * 512 + bytes.len()], bytes)
+    }
+    assert copy == image
+    let full = blank_image("fat16:32")
+    put(mut full, "/BIG", Vec.filled(MOST_EMBEDDED, 1u8))?
+    assert refusal(try volume_of(full)?.snapshot(.Everything)) == "more than 16 MiB of content to include"
+}

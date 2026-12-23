@@ -1,0 +1,123 @@
+namespace atoll
+
+priv fn floppy_with(records: [Vec<u8>], links: [(u64, Link)]) -> Vec<u8> {
+    let image = blank_image("floppy:1440")
+    let at: u64 = 19 * 512
+    for record in records {
+        let _ = std.slice.copy_from(mut image[at..at + record.len()], record)
+        at += record.len()
+    }
+    let table = linked(Geometry.read(image) ?? BLANK_SHAPE, links)
+    let draft = Draft {}
+    draft.write_tables(table)
+    draft.apply(mut image)
+    image
+}
+
+test "a sound volume has no faults" {
+    for profile in ["floppy:360", "floppy:1440", "fat16:4", "fat32:34"] {
+        let image = blank_image(profile)
+        let volume = Volume.open(image)?
+        assert volume.faults.is_empty() && volume.contents.entries.is_empty() && volume.is_sound()
+    }
+}
+
+test "lost clusters are counted, bad ones are not lost" {
+    let image = floppy_with([short_record("FIRST   BIN", 32, 0, 2, 1)], [(2, .End), (3, .End), (4, .Bad)])
+    assert faults(Volume.open(image)?) == "1 cluster in use without belonging to anything, from 3 on"
+}
+
+test "the second owner of a chain is the one that is reported" {
+    let image = floppy_with([short_record("ONE        ", 32, 0, 3, 1), short_record("TWO        ", 32, 0, 3, 1)], [(3, .End)])
+    assert faults(Volume.open(image)?) == "/TWO shares cluster 3 with an earlier entry"
+}
+
+test "chains that are too short, too long, cut off or circular are told apart" {
+    let cases: Vec<(u8, u8, Link, str)> = [
+        (2, 1, to(3), "/F needs 1 cluster and has 2"),
+        (0, 1, .End, "/F needs 1 cluster and has 0\n1 cluster in use without belonging to anything, from 2 on"),
+        (2, 0, .End, "/F needs 0 clusters and has 1"),
+        (2, 1, .Free, "/F is cut off after cluster 2, where the table says free"),
+        (2, 1, .Bad, "/F is cut off after cluster 2, where the table says bad"),
+        (2, 1, to(2), "/F runs in a circle at cluster 2"),
+    ]
+    for (first, size, link, expected) in cases {
+        let links: Vec<(u64, Link)> = if link == to(3) { [(2, link), (3, .End)] } else { [(2, link)] }
+        assert faults(Volume.open(floppy_with([short_record("F          ", 32, 0, first, size)], links))?) == expected
+    }
+}
+
+test "names that differ only in case cannot live in one folder" {
+    let image = floppy_with([short_record("LOG     TXT", 32, 24, 2, 1), short_record("LOG     TXT", 32, 0, 3, 1)], [(2, .End), (3, .End)])
+    assert faults(Volume.open(image)?) == "/LOG.TXT exists twice"
+}
+
+test "a folder that contains itself is looked into once" {
+    let image = floppy_with([short_record("LOOP       ", 16, 0, 2, 0)], [(2, .End)])
+    let inside: Vec<u8> = []
+    push_links(mut inside, FIRST_CLUSTER, .None, EPOCH, .Fat12)
+    inside.push_bytes(short_record("AGAIN      ", 16, 0, 2, 0))
+    let _ = std.slice.copy_from(mut image[33 * 512..33 * 512 + inside.len()], inside)
+    let volume = Volume.open(image)?
+    assert paths(volume) == "/LOOP /LOOP/AGAIN" && faults(volume) == "/LOOP/AGAIN shares cluster 2 with an earlier entry"
+}
+
+test "paths mix long names and aliases at every level" {
+    let image = blank_image("floppy:720")
+    change(mut image, volume_of(image)?.make_folder("/North field")?)
+    change(mut image, volume_of(image)?.put("/North field/Ångström.txt", b"x", .Add)?)
+    let volume = Volume.open(image)?
+    assert volume.find("/northf~1/ÅNGSTRÖM.TXT") == .Some(1) && volume.find("/North field/_NGSTR~1.txt") == .Some(1)
+    for path in ["", "/", "North field", "/North field/", "/North field/Ångström.txt/x", "/nothing"] { assert volume.find(path) == .None }
+}
+
+test "the tables, their marks and the boot sector are checked against each other" {
+    let clean = blank_image("fat16:4")
+    let table: u64 = 8 * 512
+    let cases: Vec<(u64, u8, str)> = [
+        (table, 0xf0, "the two allocation tables differ in 1 byte, the first at table byte 0\nthe boot sector says media 248, the allocation table starts with 65520"),
+        (table + 3, 0x7f, "the two allocation tables differ in 1 byte, the first at table byte 3\nthe volume was not closed properly"),
+        (table + 3, 0xbf, "the two allocation tables differ in 1 byte, the first at table byte 3\nthe volume is marked as having disk errors"),
+        (table + 2, 0, "the two allocation tables differ in 1 byte, the first at table byte 2\nthe second table entry is 65280 instead of an end mark"),
+    ]
+    for (at, byte, expected) in cases {
+        let image = clean.clone()
+        image[at] = byte
+        assert faults(Volume.open(image)?) == expected
+    }
+}
+
+test "FSInfo is advice, unless its signature is broken" {
+    let image = blank_image("fat32:34")
+    image.put_u32_le(512 + 488, 5)
+    image.put_u32_le(512 + 492, 9_999_999)
+    let volume = Volume.open(image)?
+    assert volume.is_sound() && volume.faults.len() == 2 && faults(volume).contains("claims 5 free clusters") && faults(volume).contains("outside")
+    image.put_u32_le(512 + 488, 0xffff_ffff)
+    image.put_u32_le(512 + 492, 0xffff_ffff)
+    assert Volume.open(image)?.faults.is_empty()
+    for at in [512u64, 512 + 486, 512 + 508, 512 + 511] {
+        let broken = image.clone()
+        broken[at] = 1
+        assert faults(Volume.open(broken)?) == "sector 1 is not a valid FSInfo sector"
+    }
+}
+
+test "a cut image is refused, a padded one is not" {
+    let image = blank_image("floppy:1440")
+    assert (try Volume.open(image[..1_474_559])).err() == .Some(.Truncated { declared: 1_474_560, actual: 1_474_559 })
+    image.push_bytes([1, 2, 3])
+    assert Volume.open(image)?.image.len() == 1_474_560
+}
+
+test "FAT32 keeps its root in a chain that may be split" {
+    let image = blank_image("fat32:34")
+    change(mut image, volume_of(image)?.put("/A", b"a", .Add)?)
+    for i in 0..20 { change(mut image, volume_of(image)?.put("/F$i", [], .Add)?) }
+    let volume = Volume.open(image)?
+    let root = volume.contents.root
+    assert root.runs.len() == 2 && volume.fragmentation().worst == .Some(.Root)
+    let span = span_at(volume.spans(), volume.geometry.sector_of(Cluster { id: 4 })).get()?
+    assert span.holding == .Root && span.logical == 512
+    assert volume.record_offset(20) == volume.geometry.offset_of(Cluster { id: 4 }) + 4 * 32
+}

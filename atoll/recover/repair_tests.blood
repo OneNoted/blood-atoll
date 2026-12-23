@@ -1,0 +1,60 @@
+namespace atoll
+
+priv fn used_image(profile: str) -> Vec<u8> fails { Error } {
+    let image = blank_image(profile)
+    folder(mut image, "/docs")?
+    put(mut image, "/docs/a.txt", Vec.filled(9000, 5u8))?
+    image
+}
+
+test "either table can be trusted over the other" {
+    for profile in ["floppy:720", "fat16:4", "fat32:34"] {
+        let clean = used_image(profile)?
+        let g = Geometry.read(clean)?
+        for side in [Side.First, Side.Second] {
+            let image = clean.clone()
+            std.slice.fill(mut image[g.table_sector(side) * 512 + 12..][..40], 0x55)
+            assert !volume_of(image)?.is_sound() && !volume_of(image)?.drift().is_empty()
+            assert refusal(try repair(image, .Table(side))).starts_with("the volume is damaged")
+            change(mut image, repair(image, .Table(side.other()))?)
+            assert image == clean
+            assert refusal(try repair(image, .Table(.First))).starts_with("nothing to repair")
+        }
+    }
+}
+
+test "packed neighbours can differ twice in one byte" {
+    let image = used_image("floppy:720")?
+    image[4 * 512 + 7] = image[4 * 512 + 7] ^ 0x32
+    let drift = volume_of(image)?.drift()
+    assert [row.cluster.id for row in drift] == [4, 5]
+}
+
+test "each boot sector of FAT32 can save the other" {
+    let clean = used_image("fat32:34")?
+    let image = clean.clone()
+    std.slice.fill(mut image[..90], 0)
+    assert boot_copies(image)[0].reading.is_err() && boot_copies(image)[1].at == 3072 && boot_copies(image)[1].reading.is_ok()
+    assert refusal(try repair(image, .Boot(6144))).starts_with("not a FAT volume") && refusal(try repair(image, .Boot(std.u64.MAX))).contains("shorter")
+    change(mut image, repair(image, .Boot(3072))?)
+    assert image == clean
+    image[3072 + 3] = 'X'
+    assert faults(volume_of(image)?) == "the backup boot sector 6 differs from the first one"
+    change(mut image, repair(image, .Boot(0))?)
+    assert image == clean && refusal(try repair(image, .Boot(0))).starts_with("nothing to repair")
+    assert refusal(try repair(used_image("fat16:4")?, .Boot(0))).contains("only a FAT32 volume")
+}
+
+test "FSInfo is counted again and other bytes of its sector are kept" {
+    let clean = used_image("fat32:34")?
+    let image = clean.clone()
+    image[512] = 0
+    image.put_u32_le(512 + 488, 1)
+    image.put_u32_le(7 * 512 + 492, 1)
+    image[512 + 100] = 77
+    change(mut image, repair(image, .Counts)?)
+    assert image[512 + 100] == 77 && volume_of(image)?.faults.is_empty()
+    image[512 + 100] = 0
+    assert image == clean && refusal(try repair(image, .Counts)).starts_with("nothing to repair")
+    assert refusal(try repair(used_image("floppy:720")?, .Counts)) == "the volume has no FSInfo sector"
+}

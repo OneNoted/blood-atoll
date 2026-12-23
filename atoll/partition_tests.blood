@@ -1,0 +1,55 @@
+namespace atoll
+
+priv fn row(mut sector: Vec<u8>, slot: u64, kind: u8, first: u32, count: u32) {
+    let at = 446 + (slot - 1) * 16
+    sector.put_u16_le(510, 0xaa55)
+    sector[at + 4] = kind
+    sector.put_u32_le(at + 8, first)
+    sector.put_u32_le(at + 12, count)
+}
+
+priv fn mistake(image: [u8]) -> str { if (try partitions(image)).err() is .Some(cause) { "$cause" } else { "" } }
+
+test "partitions keep their number, and only their sector numbers count" {
+    let image = Vec.zeroed_u8(2048 * 512)
+    row(mut image, 4, 28, 1024, 1024)
+    row(mut image, 2, 131, 1, 1023)
+    image[494] = 128
+    image[495] = 254
+    let found = partitions(image)?
+    assert [partition.slot for partition in found] == [2, 4] && found[1].is_active && found[1].is_fat() && !found[0].is_fat()
+    assert found[1].start == 524_288 && found[1].bytes == 524_288
+    assert refusal(try locate(image, .Some(1))) == "there is no partition 1" && locate(image, .Some(4))?.start == 524_288
+}
+
+test "partitions that overlap, reach too far or belong to GPT are refused" {
+    let image = Vec.zeroed_u8(100 * 512)
+    assert mistake(image) == "no partition table" && mistake([]) == "no partition table"
+    row(mut image, 1, 1, 1, 50)
+    row(mut image, 2, 5, 50, 25)
+    assert mistake(image) == "partitions 1 and 2 overlap"
+    row(mut image, 2, 0xee, 51, 49)
+    assert mistake(image) == "GPT disks are not supported"
+    row(mut image, 2, 5, 51, 49)
+    assert mistake(image) == ""
+    image[462] = 1
+    assert mistake(image) == "partition 2 has a damaged entry"
+    image[462] = 0
+    for (first, count) in [(51u32, 50u32), (0xffff_ffff, 0xffff_ffff), (0, 10), (60, 0)] {
+        row(mut image, 2, 5, first, count)
+        assert mistake(image) == "partition 2 lies outside the image"
+    }
+}
+
+test "the only FAT volume of a disk is found by itself" {
+    let floppy = blank_image("floppy:360")
+    let image = Vec.zeroed_u8(100 * 512)
+    image.push_bytes(floppy)
+    image.push_bytes(floppy)
+    row(mut image, 1, 131, 10, 20)
+    row(mut image, 3, 1, 100, 720)
+    assert locate(floppy, .None)?.slot == 0 && locate(image, .None)?.slot == 3
+    row(mut image, 4, 1, 820, 720)
+    assert refusal(try locate(image, .None)) == "several partitions hold a FAT volume, choose one: 3, 4"
+    assert refusal(try locate(Vec.zeroed_u8(600), .None)) == "not a FAT volume: no boot sector signature"
+}

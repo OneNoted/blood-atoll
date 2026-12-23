@@ -1,0 +1,101 @@
+namespace atoll
+
+@derive(Copy, Eq)
+pub enum LostStart { Head, Shared, Loop }
+
+@derive(Copy, Eq)
+pub enum LostEnd { Closed, Loop(Cluster), Joins(Cluster), InUse(Cluster), Free(Cluster), Bad(Cluster), Nowhere(u64) }
+
+pub struct LostChain {
+    pub chain: Chain
+    pub start: LostStart
+    pub end: LostEnd
+}
+
+pub fn LostChain.is_whole(lost: LostChain) -> bool { lost.start == .Head && lost.end == .Closed }
+
+pub fn Volume.lost_chains(volume: Volume) -> Vec<LostChain> {
+    let g = volume.geometry
+    let end = g.end()
+    let incoming: Vec<u8> = Vec.zeroed_u8(end)
+    let visited: Vec<bool> = Vec.filled(end, false)
+    for id in FIRST_CLUSTER.id..end {
+        let link = volume.table.link(Cluster { id })
+        if volume.contents.is_owned(Cluster { id }) || link is .Free | .Bad { visited[id] = true }
+        else if link is .Next(next) && incoming[next.id] < 2 { incoming[next.id] += 1 }
+    }
+    let found: Vec<LostChain> = []
+    for are_loops in [false, true] {
+        for id in FIRST_CLUSTER.id..end {
+            if visited[id] || (!are_loops && incoming[id] == 1) || found.len() == MOST_ENTRIES { continue }
+            found.push(volume.follow_lost(Cluster { id }, incoming, mut visited))
+        }
+    }
+    found
+}
+
+priv fn Volume.follow_lost(volume: Volume, head: Cluster, incoming: [u8], mut visited: Vec<bool>) -> LostChain {
+    let chain = Chain {}
+    let at = head
+    let end = loop {
+        visited[at.id] = true
+        chain.push(at)
+        let next = match volume.table.link(at) {
+            .Next(cluster) => cluster,
+            .End => break LostEnd.Closed,
+            .Free | .Bad => break LostEnd.Nowhere(0),
+            .Illegal(value) => break LostEnd.Nowhere(value),
+        }
+        if next == head { break LostEnd.Loop(next) }
+        if volume.contents.is_owned(next) { break LostEnd.InUse(next) }
+        if volume.table.link(next) == .Free { break LostEnd.Free(next) }
+        if volume.table.link(next) == .Bad { break LostEnd.Bad(next) }
+        if incoming[next.id] > 1 || visited[next.id] { break LostEnd.Joins(next) }
+        at = next
+    }
+    let start: LostStart = if incoming[head.id] > 1 { .Shared } else if end is .Loop(_) { .Loop } else { .Head }
+    LostChain { chain, start, end }
+}
+
+pub fn Volume.rescue(volume: Volume, head: Cluster) -> Vec<u8> fails { Error } {
+    for lost in volume.lost_chains() {
+        if lost.chain.first() != .Some(head) { continue }
+        if !lost.is_whole() { fail .Repair(.NotWhole(head)) }
+        return volume.chain_bytes(lost.chain)
+    }
+    fail .Repair(.NotLost(head))
+}
+
+pub fn Volume.reconnect(volume: Volume, path: str) -> Draft fails { Error } {
+    volume.require_but({ fault => fault is .Lost { .. } })?
+    let lost = volume.lost_chains()
+    if lost.is_empty() { fail .Repair(.NothingLost) }
+    let place = volume.place(path)?
+    if place.folder.is_some() { fail .Path(path.clone()) }
+    if volume.find(path) is .Some(_) { fail .Exists(path.clone()) }
+    let r = Revision.of(volume)
+    let width = r.geometry.width
+    let chain = r.allocate(r.geometry.clusters_for((lost.len() + 2) * RECORD))?
+    let records: Vec<u8> = []
+    push_links(mut records, chain.runs[0].first, .None, EPOCH, width)
+    for part in lost {
+        let head = part.chain.runs[0].first
+        if !part.is_whole() { fail .Repair(.NotWhole(head)) }
+        found_record(head, part.chain.len() * r.geometry.cluster_bytes()).push(width, mut records)
+    }
+    r.draft.fill(r.geometry, chain, records)
+    let entry: Vec<u8> = []
+    NewRecord { name: volume.free_name(place)?, attributes: std.Flags8.of(.Folder), first: chain.first() }.push(width, mut entry)
+    let root = volume.folder(.None)
+    r.insert(mut root, "/", entry)?
+    r.save(move root)
+    r.finish(volume)
+}
+
+priv fn found_record(head: Cluster, size: u64) -> NewRecord {
+    let short = ShortName { field: b"CL000000CHK" }
+    let digits = "${head.id}"
+    if digits.len() > 6 { digits = std.text.fmt_hex_u64_upper(head.id, 6) }
+    let _ = std.slice.copy_from(mut short.field[8 - digits.len()..8], digits)
+    NewRecord { name: Name { short }, attributes: std.Flags8.of(Attribute.Archive).with(.ReadOnly), first: .Some(head), size }
+}

@@ -1,0 +1,192 @@
+namespace atoll
+
+priv const WIDTHS: [str; 3] = ["floppy:360", "fat16:4", "fat32:34"]
+
+priv fn put(mut image: Vec<u8>, path: str, content: [u8]) fails { Error } { change(mut image, volume_of(image)?.put(path, content, .Add)?) }
+
+priv fn folder(mut image: Vec<u8>, path: str) fails { Error } { change(mut image, volume_of(image)?.make_folder(path)?) }
+
+test "a file written into an image reads back" {
+    for profile in WIDTHS {
+        let image = blank_image(profile)
+        folder(mut image, "/docs")?
+        put(mut image, "/docs/A long name.txt", Vec.filled(5000, 7u8))?
+        put(mut image, "/EMPTY", [])?
+        let volume = Volume.open(image)?
+        assert volume.faults.is_empty() && paths(volume) == "/docs /EMPTY /docs/A long name.txt"
+        assert volume.content(2) == Vec.filled(5000, 7u8) && volume.contents.entries[1].record.first == .None
+        assert volume.contents.entries[2].record.short.text() == "ALONGN~1.TXT"
+    }
+}
+
+test "the unused end of a file is wiped, the next cluster is left alone" {
+    let image = blank_image("floppy:1440")
+    std.slice.fill(mut image[33 * 512..40 * 512], 0xaa)
+    put(mut image, "/X", [1, 2, 3])?
+    let volume = Volume.open(image)?
+    assert volume.image[33 * 512 + 2] == 3 && volume.image[33 * 512 + 3..34 * 512].all({ byte => byte == 0 }) && volume.image[34 * 512] == 0xaa
+}
+
+test "a removed file leaves neither name nor content behind" {
+    for profile in WIDTHS {
+        let image = blank_image(profile)
+        put(mut image, "/Secret plans for later.txt", Vec.filled(3000, 0x5au8))?
+        let at = volume_of(image)?.contents.entries[0].chain.extents(volume_of(image)?.geometry, 3000)[0].at
+        change(mut image, volume_of(image)?.remove("/SECRET~1.TXT")?)
+        let volume = Volume.open(image)?
+        assert volume.faults.is_empty() && volume.contents.entries.is_empty() && volume.image[at] == 0
+        assert std.bytes.find(volume.image, 0, volume.image.len(), b"SECRET") == volume.image.len()
+    }
+}
+
+test "replacing on a full volume uses the old clusters again" {
+    let image = blank_image("floppy:360")
+    let room = volume_of(image)?.usage.free * 1024
+    put(mut image, "/FULL", Vec.filled(room, 1u8))?
+    assert refusal(try volume_of(image)?.put("/MORE", b"x", .Add)) == "no room for 1 cluster, only 0 free"
+    assert refusal(try volume_of(image)?.put("/FULL", Vec.filled(room + 1, 2u8), .Replace)).starts_with("no room for ")
+    change(mut image, volume_of(image)?.put("/FULL", Vec.filled(1500, 3u8), .Replace)?)
+    let volume = Volume.open(image)?
+    assert volume.faults.is_empty() && volume.usage.used == 2 && volume.content(0) == Vec.filled(1500, 3u8)
+    assert volume.image[volume.geometry.offset_of(Cluster { id: 4 })..].all({ byte => byte == 0 })
+}
+
+test "a file fills gaps around other files and reads back in order" {
+    let image = blank_image("floppy:360")
+    for name in ["/A", "/B", "/C"] { put(mut image, name, Vec.filled(100 * 1024, name.byte(1)))? }
+    change(mut image, volume_of(image)?.remove("/A")?)
+    let content = [(i % 251).to_u8() for i in 0u64..130 * 1024 + 3]
+    put(mut image, "/D", content)?
+    let volume = Volume.open(image)?
+    assert volume.faults.is_empty() && volume.find("/D") == .Some(0) && volume.contents.entries[0].chain.runs.len() == 2
+    assert volume.content(0) == content && volume.content(1) == Vec.filled(100 * 1024, 'B')
+}
+
+test "a folder grows past its first cluster and reuses deleted slots" {
+    for profile in WIDTHS {
+        let image = blank_image(profile)
+        folder(mut image, "/log")?
+        put(mut image, "/WALL", b"x")?
+        for i in 0..40 { put(mut image, "/log/Entry number $i", [i.to_u8()])? }
+        let slot = {
+            let grown = volume_of(image)?
+            assert grown.faults.is_empty() && grown.contents.entries[0].chain.runs.len() > 1
+            grown.contents.entries[grown.entry("/log/Entry number 7")?].record.slot
+        }
+        change(mut image, volume_of(image)?.remove("/log/Entry number 7")?)
+        put(mut image, "/log/Entry number X", [])?
+        let volume = Volume.open(image)?
+        assert volume.faults.is_empty() && volume.contents.entries.len() == 42
+        assert volume.contents.entries[volume.entry("/log/Entry number X")?].record.slot == slot
+    }
+}
+
+test "a fixed root directory can be full, that of FAT32 grows" {
+    let image = blank_image("floppy:360")
+    let long = std.text.repeat("x", 250)
+    for i in 0..5 { put(mut image, "/$long$i", [])? }
+    assert refusal(try volume_of(image)?.put("/${long}5", [], .Add)) == "the root directory has only 112 slots"
+    let wide = blank_image("fat32:34")
+    for i in 0..5 { put(mut wide, "/$long$i", [])? }
+    assert Volume.open(wide)?.contents.root.len() == 7
+}
+
+test "what cannot be written is refused with its path" {
+    let image = blank_image("fat16:4")
+    folder(mut image, "/A")?
+    folder(mut image, "/A/B")?
+    put(mut image, "/A/F", b"f")?
+    change(mut image, volume_of(image)?.set("/A/F", AttributeChange.parse("+R")?, .None)?)
+    let volume = volume_of(image)?
+    assert refusal(try volume.put("/A", b"", .Add)) == "/A already exists" && refusal(try volume.put("/a/f", b"", .Add)) == "/a/f already exists"
+    assert refusal(try volume.put("/A", b"", .Replace)) == "/A is a folder" && refusal(try volume.put("/A/F", b"", .Replace)) == "/A/F is read-only"
+    assert refusal(try volume.put("/A/F/x", b"", .Add)) == "/A/F is not a folder" && refusal(try volume.put("/no/x", b"", .Add)) == "there is no /no"
+    assert refusal(try volume.remove("/A")) == "the folder /A is not empty" && refusal(try volume.remove("/A/F")) == "/A/F is read-only"
+    assert refusal(try volume.put("/NUL.txt", b"", .Add)) == "\"NUL.txt\": DOS keeps this name for a device"
+    for path in ["/", "/a/", "/a//b", "relative", ""] { assert refusal(try volume.make_folder(path)).contains("is not a path from the root") }
+}
+
+test "moving keeps times, attributes and content" {
+    for profile in WIDTHS {
+        let image = blank_image(profile)
+        folder(mut image, "/from")?
+        folder(mut image, "/to")?
+        folder(mut image, "/from/inner")?
+        put(mut image, "/from/inner/data.bin", b"data")?
+        let stamp = Stamp.parse("2024-02-29T11:03:05.67")?
+        change(mut image, volume_of(image)?.set("/from/inner", AttributeChange.parse("+H")?, .Some(stamp))?)
+        change(mut image, volume_of(image)?.move_entry("/from/inner", "/to/Moved folder")?)
+        let volume = Volume.open(image)?
+        assert volume.faults.is_empty() && paths(volume) == "/from /to /to/Moved folder /to/Moved folder/data.bin"
+        assert volume.contents.entries[2].record.created == stamp && volume.contents.entries[2].record.attributes.contains(.Hidden)
+        assert volume.content(3) == b"data".to_vec()
+        change(mut image, volume_of(image)?.move_entry("/to/Moved folder", "/up")?)
+        assert Volume.open(image)?.faults.is_empty()
+    }
+}
+
+test "a folder cannot move into itself, and nothing moves onto something else" {
+    let image = blank_image("floppy:720")
+    folder(mut image, "/A")?
+    folder(mut image, "/A/B")?
+    folder(mut image, "/C")?
+    let volume = volume_of(image)?
+    assert refusal(try volume.move_entry("/A", "/A/B/X")) == "/A cannot move into itself, to /A/B/X"
+    assert refusal(try volume.move_entry("/A", "/C")) == "/C already exists" && refusal(try volume.move_entry("/A", "/A")) == "/A already has that name"
+    change(mut image, volume_of(image)?.move_entry("/A", "/a")?)
+    assert paths(Volume.open(image)?) == "/a /C /a/B"
+}
+
+test "depth is counted for everything that moves along" {
+    let image = blank_image("fat16:4")
+    let path = ""
+    for _i in 0..31 {
+        path.push("/d")
+        folder(mut image, path)?
+    }
+    folder(mut image, "/tree")?
+    folder(mut image, "/tree/leaf")?
+    assert refusal(try volume_of(image)?.move_entry("/tree", "$path/tree")).contains("/tree/leaf would be longer")
+    folder(mut image, "$path/x")?
+    assert refusal(try volume_of(image)?.make_folder("$path/x/y")).contains("deeper than 32 folders")
+}
+
+test "read-only entries change their time only when they become writable" {
+    let image = blank_image("floppy:720")
+    put(mut image, "/DOC", b"doc")?
+    change(mut image, volume_of(image)?.set("/DOC", AttributeChange.parse("+R")?, .None)?)
+    assert refusal(try volume_of(image)?.set("/DOC", AttributeChange {}, .Some(EPOCH))) == "/DOC is read-only"
+    change(mut image, volume_of(image)?.set("/DOC", AttributeChange.parse("-R")?, .Some(Stamp.parse("2001-02-03T04:05:06")?))?)
+    let record = volume_of(image)?.contents.entries[0].record.clone()
+    assert attribute_text(record.attributes) == "-----A" && record.modified.text(.Second) == "2001-02-03T04:05:06" && record.size == 3
+}
+
+test "the label lives in the boot sector, its copy and the root directory" {
+    for profile in WIDTHS {
+        let image = blank_image(profile)
+        put(mut image, "/FIRST", b"1")?
+        put(mut image, "/LAST", b"2")?
+        change(mut image, volume_of(image)?.identify(.Set(Label.parse("release 2")?), .Some(0x0123_abcd))?)
+        let named = Volume.open(image)?
+        assert named.faults.is_empty() && named.contents.label_text() == "RELEASE 2" && named.identity.serial == .Some(0x0123_abcd)
+        change(mut image, volume_of(image)?.identify(.Clear, .None)?)
+        let cleared = Volume.open(image)?
+        assert cleared.faults.is_empty() && cleared.contents.label.is_none() && paths(cleared) == "/FIRST /LAST" && cleared.identity.serial == .Some(0x0123_abcd)
+    }
+}
+
+test "a damaged volume is read but not changed" {
+    let image = blank_image("floppy:720")
+    put(mut image, "/A", b"a")?
+    image[512 + 3] = 0
+    let volume = volume_of(image)?
+    assert paths(volume) == "/A" && refusal(try volume.make_folder("/B")).starts_with("the volume is damaged: ")
+}
+
+test "a full FAT32 volume knows no next free cluster" {
+    let table = Table.blank(sample(.Fat32, 4))
+    assert table.usage().free == 3 && table.first_free() == .Some(Cluster { id: 3 })
+    for id in 3..6 { table.set(Cluster { id }, .End) }
+    let sector = summary_sector(table)
+    assert Summary.read(sector) == .Some(Summary { free: .Some(0), next: .None })
+}

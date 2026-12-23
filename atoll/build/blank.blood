@@ -1,0 +1,78 @@
+namespace atoll
+
+pub struct Blank {
+    pub plan: Plan
+    pub label: Option<Label> = .None
+    pub serial: u32 = 0x4154_4f4c
+}
+
+@derive(Copy)
+pub struct BadSerial {}
+
+pub fn parse_serial(text: str) -> u32 fails { BadSerial } {
+    if text.len() != 8 { fail BadSerial {} }
+    std.num.parse_u64_radix(text, 16).to_u32() catch { _ => fail BadSerial {} }
+}
+
+pub fn Blank.boot_sector(blank: Blank) -> Vec<u8> {
+    let g = blank.plan.geometry
+    let boot = Vec.zeroed_u8(g.sector_bytes)
+    let _ = std.slice.copy_from(mut boot[..11], b"\xeb\xfe\x90ATOLL   ")
+    boot.put_u16_le(11, g.sector_bytes.to_u16())
+    boot[13] = g.cluster_sectors.to_u8()
+    boot.put_u16_le(14, g.reserved.to_u16())
+    boot[16] = g.tables().len().to_u8()
+    boot.put_u16_le(17, g.root_slots().to_u16())
+    if g.sectors < 65_536 { boot.put_u16_le(19, g.sectors.to_u16()) } else { boot.put_u32_le(32, g.sectors.to_u32()) }
+    boot[21] = g.media
+    boot.put_u16_le(24, blank.plan.track.to_u16())
+    boot.put_u16_le(26, blank.plan.heads.to_u16())
+    if g.root is .Chain(first) {
+        boot.put_u32_le(36, g.table_sectors.to_u32())
+        boot.put_u32_le(44, first.id.to_u32())
+        boot.put_u16_le(48, (g.info ?? 0).to_u16())
+        boot.put_u16_le(50, (g.backup ?? 0).to_u16())
+    } else { boot.put_u16_le(22, g.table_sectors.to_u16()) }
+    let at = g.width.identity_at()
+    boot[at - 2] = blank.plan.drive
+    boot[at] = HAS_LABEL
+    boot.put_u32_le(at + 1, blank.serial)
+    let _ = std.slice.copy_from(mut boot[at + 5..at + 16], (blank.label ?? UNNAMED).field)
+    let _ = std.slice.copy_from(mut boot[at + 16..at + 24], "${g.width}   ")
+    boot.put_u16_le(510, 0xaa55)
+    boot
+}
+
+pub fn Blank.draft(blank: Blank) -> Draft {
+    let g = blank.plan.geometry
+    let root = blank.root_records()
+    let draft = blank.frame(Table.blank(g))
+    if !root.is_empty() { draft.write(g.root_sector() * g.sector_bytes, root) }
+    draft
+}
+
+pub fn Blank.root_records(blank: Blank) -> Vec<u8> { if blank.label is .Some(label) { label.record() } else { [] } }
+
+pub fn Blank.frame(blank: Blank, table: Table) -> Draft {
+    let g = table.geometry
+    let boot = blank.boot_sector()
+    let draft = Draft {}
+    if g.backup is .Some(sector) {
+        let summary = summary_sector(table)
+        if g.info is .Some(info) { draft.write(info * g.sector_bytes, summary.clone()) }
+        if g.backup_info() is .Some(spare) { draft.write(spare * g.sector_bytes, summary) }
+        draft.write(sector * g.sector_bytes, boot.clone())
+    }
+    draft.write(0, boot)
+    draft.write_tables(table)
+    draft
+}
+
+pub fn summary_sector(table: Table) -> Vec<u8> {
+    let sector = Vec.zeroed_u8(table.geometry.sector_bytes)
+    let _ = std.slice.copy_from(mut sector[..4], b"RRaA")
+    let _ = std.slice.copy_from(mut sector[484..488], b"rrAa")
+    let _ = std.slice.copy_from(mut sector[488..496], table.summary())
+    sector.put_u16_le(510, 0xaa55)
+    sector
+}

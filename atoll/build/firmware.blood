@@ -1,0 +1,130 @@
+namespace atoll
+
+pub const MOST_RUNS: u64 = 4096
+
+pub fn Placement.c_header(p: Placement) -> str fails { Error } {
+    let g = p.table.geometry
+    let files = ""
+    let runs = ""
+    let file_count: u64 = 0
+    let run_count: u64 = 0
+    for i in 0..p.items.len() {
+        if p.items[i].is_folder() { continue }
+        let bytes = p.placed[i].bytes
+        let extents = p.placed[i].chain.extents(g, bytes)
+        files.push("    { ${c_string(p.items[i].path)}, ${bytes}u, ${run_count}u, ${extents.len()}u },\n")
+        for extent in extents { runs.push("    { ${extent.logical}u, ${extent.at}u, ${extent.bytes}u },\n") }
+        file_count += 1
+        run_count += extents.len()
+    }
+    if file_count == 0 || run_count > MOST_RUNS { fail .Firmware }
+    if run_count == 0 { runs.push("    { 0u, 0u, 0u },\n") }
+    """
+    #ifndef ATOLL_IMAGE_H
+    #define ATOLL_IMAGE_H
+
+    #include <stdint.h>
+
+    #define ATOLL_FILE_COUNT ${file_count}u
+    #define ATOLL_RUN_COUNT ${run_count}u
+    #define ATOLL_SECTOR_BYTES ${g.sector_bytes}u
+    #define ATOLL_IMAGE_BYTES ${g.bytes()}u
+    #define ATOLL_SERIAL ${p.blank.serial}u
+
+    typedef struct { uint32_t logical, physical, length; } atoll_run;
+    typedef struct { const char *path; uint32_t size, first, count; } atoll_entry;
+
+    static const atoll_run atoll_runs[] = {
+    $runs};
+
+    static const atoll_entry atoll_files[] = {
+    $files};
+    $READER
+    #endif
+
+    """
+}
+
+priv fn c_string(text: str) -> str {
+    let literal = "\""
+    for byte in std.bytes.of_str(text) {
+        if byte < ' ' || byte > '~' || byte == '"' || byte == '?' || byte == '\\' {
+            literal.push("\\${byte >> 6}${byte >> 3 & 7}${byte & 7}")
+        } else { literal.push_byte(byte) }
+    }
+    literal.push("\"")
+    literal
+}
+
+priv const READER: str = r#"
+static inline uint32_t atoll_find(const char *path)
+{
+    if (!path) return ATOLL_FILE_COUNT;
+    for (uint32_t i = 0; i < ATOLL_FILE_COUNT; ++i) {
+        const char *a = atoll_files[i].path, *b = path;
+        while (*a && *a == *b) { ++a; ++b; }
+        if (*a == *b) return i;
+    }
+    return ATOLL_FILE_COUNT;
+}
+
+static inline uint32_t atoll_map(uint32_t file, uint32_t offset, uint32_t *position)
+{
+    if (!position || file >= ATOLL_FILE_COUNT) return 0;
+    const atoll_entry *item = &atoll_files[file];
+    if (offset >= item->size) return 0;
+    uint32_t left = item->first, right = left + item->count;
+    while (left < right) {
+        uint32_t mid = left + (right - left) / 2;
+        const atoll_run *run = &atoll_runs[mid];
+        if (offset < run->logical) right = mid;
+        else if (offset - run->logical >= run->length) left = mid + 1;
+        else {
+            uint32_t within = offset - run->logical;
+            *position = run->physical + within;
+            return run->length - within;
+        }
+    }
+    return 0;
+}
+
+typedef int (*atoll_fetch)(void *, uint32_t, uint8_t *);
+enum { ATOLL_OK = 0, ATOLL_INVALID = 1, ATOLL_IO = 2 };
+
+typedef struct {
+    atoll_fetch fetch;
+    void *context;
+    uint8_t buffer[ATOLL_SECTOR_BYTES];
+} atoll_reader;
+
+static inline int atoll_read(atoll_reader *reader, uint32_t file,
+                             uint32_t offset, uint8_t *dest, uint32_t length)
+{
+    if (!reader || !reader->fetch || file >= ATOLL_FILE_COUNT)
+        return ATOLL_INVALID;
+    uint32_t size = atoll_files[file].size;
+    if (offset > size || length > size - offset || (length && !dest))
+        return ATOLL_INVALID;
+    while (length) {
+        uint32_t address;
+        uint32_t span = atoll_map(file, offset, &address);
+        if (!span) return ATOLL_INVALID;
+        if (span > length) span = length;
+        offset += span;
+        length -= span;
+        while (span) {
+            uint32_t sector = address / ATOLL_SECTOR_BYTES;
+            uint32_t skip = address % ATOLL_SECTOR_BYTES;
+            uint32_t count = ATOLL_SECTOR_BYTES - skip;
+            if (count > span) count = span;
+            if (reader->fetch(reader->context, sector, reader->buffer) != 0)
+                return ATOLL_IO;
+            for (uint32_t i = 0; i < count; ++i)
+                *dest++ = reader->buffer[skip + i];
+            address += count;
+            span -= count;
+        }
+    }
+    return ATOLL_OK;
+}
+"#

@@ -20,8 +20,12 @@ header { gap: 18px; border-bottom: 1px solid #bac9c2; padding: 18px 0 }
 .brand { font: 900 20px/1 system-ui; letter-spacing: 3px; gap: 9px }
 .brand svg { width: 36px; color: var(--sea) }
 .subtitle { border-left: 1px solid #abbeb7; padding-left: 18px; color: var(--faint) }
+.open { background: var(--sea); color: #fff; border-radius: 7px; padding: 7px 12px; font-size: 13px; cursor: pointer }
+.open:focus-within { outline: 3px solid #109e90; outline-offset: 2px }
+.open-message { padding-top: 14px; font-size: 13px; color: var(--faint) }
 .mode, .count { color: #15574e; background: #d6e7dc; font: bold 12px var(--mono); border-radius: 6px; padding: 6px 10px }
-.mode, #marker { margin-left: auto }
+#marker { margin-left: auto }
+.subtitle { margin-right: auto }
 .summary, .row, footer { justify-content: space-between }
 .summary { gap: 26px; padding: 28px 0 }
 h1 { font-size: clamp(29px, 3.2vw, 46px); letter-spacing: -.05em; line-height: 1.05 }
@@ -34,6 +38,9 @@ h3 { font: 700 11px var(--mono); text-transform: uppercase; letter-spacing: .12e
 #metrics div:last-child { padding-right: 0 }
 #metrics dt { font-size: 13px }
 #metrics dd { margin-top: 4px; font-size: clamp(16px, 1.65vw, 24px); font-weight: 650; letter-spacing: -.035em; white-space: nowrap }
+#problems { margin: 0 0 18px; padding: 12px 16px 12px 34px; background: #fff3d6; border: 1px solid #e6cf94; border-radius: 10px; font-size: 13px; max-height: 180px; overflow: auto }
+#problems[hidden] { display: none }
+#problems .damage { color: #8a2c1d }
 .layout { display: grid; grid-template-columns: minmax(280px, 29%) minmax(0, 1fr); align-items: start; gap: 18px }
 .card { background: var(--paper); border: 1px solid var(--line); border-radius: 15px; overflow: hidden }
 .heading { padding: 18px 18px 14px }
@@ -89,6 +96,7 @@ dd { font: 13px var(--mono); font-variant-numeric: tabular-nums }
 [data-kind="file"] { --swatch: #60d4ae }
 [data-kind="free"] { --swatch: #294d53 }
 [data-kind="bad"] { --swatch: #fa7c70 }
+[data-kind="lost"] { --swatch: #ef9ad2 }
 [data-kind="tail"] { --swatch: #b6c5cc }
 .slider { margin: 14px 0 10px }
 #scrub { width: 100%; display: block; padding: 0; margin: 0; height: 14px; cursor: pointer; accent-color: var(--warm) }
@@ -132,7 +140,7 @@ footer { font-size: 12px; color: var(--faint); padding: 19px 0 40px; gap: 14px }
   .workspace, aside { width: 100% }
   header { gap: 7px }
   .subtitle { display: none }
-  .brand { font-size: 16px }
+  .brand { font-size: 16px; margin-right: auto }
   .summary { padding: 15px 0; flex-wrap: wrap }
   #metrics { width: 100%; justify-content: space-between }
   #metrics div { padding: 0 6px; border: 0 }

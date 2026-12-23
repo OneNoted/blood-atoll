@@ -1,0 +1,129 @@
+namespace atoll
+
+@derive(Copy, Eq)
+pub enum Holding { Reserved, Table(Side), Root, Entry(u64), Free, Bad, Lost, Tail }
+
+@derive(Copy, Eq)
+pub struct Span {
+    pub start: u64
+    pub sectors: u64
+    pub holding: Holding
+    pub logical: u64 = 0
+    pub bytes: u64 = 0
+}
+
+pub fn Span.end(span: Span) -> u64 { span.start + span.sectors }
+
+pub fn Volume.spans(volume: Volume) -> Vec<Span> {
+    let g = volume.geometry
+    let spans: Vec<Span> = [Span { start: 0, sectors: g.reserved, holding: .Reserved }]
+    for side in g.tables() { spans.push(Span { start: g.table_sector(side), sectors: g.table_sectors, holding: .Table(side) }) }
+    let data = g.data_sector()
+    if g.root is .Slots(_) { spans.push(Span { start: g.root_sector(), sectors: data - g.root_sector(), holding: .Root }) }
+    let id = FIRST_CLUSTER.id
+    for owned in volume.owned_spans() {
+        let .Some(first) = g.cluster_at(owned.start) else { continue }
+        volume.push_unowned(mut spans, id, first.id)
+        spans.push(owned)
+        id = first.id + owned.sectors / g.cluster_sectors
+    }
+    let end = g.clusters + FIRST_CLUSTER.id
+    volume.push_unowned(mut spans, id, end)
+    let tail = data + g.clusters * g.cluster_sectors
+    if tail < g.sectors { spans.push(Span { start: tail, sectors: g.sectors - tail, holding: .Tail }) }
+    spans
+}
+
+priv fn Volume.owned_spans(volume: Volume) -> Vec<Span> {
+    let g = volume.geometry
+    let spans: Vec<Span> = []
+    let root = volume.contents.root
+    push_owned(mut spans, g, root.extents(g, root.len() * g.cluster_bytes()), .Root)
+    for i in 0..volume.contents.entries.len() {
+        let entry = volume.contents.entries[i]
+        let length = if entry.is_folder() { entry.chain.len() * g.cluster_bytes() } else { entry.record.size }
+        push_owned(mut spans, g, entry.chain.extents(g, length), .Entry(i))
+    }
+    spans.sort_by { a, b => a.start.cmp(b.start) }
+    spans
+}
+
+priv fn push_owned(mut spans: Vec<Span>, g: Geometry, extents: [Extent], holding: Holding) {
+    for extent in extents {
+        let start = extent.at / g.sector_bytes
+        spans.push(Span { start, sectors: extent.clusters * g.cluster_sectors, holding, logical: extent.logical, bytes: extent.bytes })
+    }
+}
+
+priv fn Volume.push_unowned(volume: Volume, mut spans: Vec<Span>, from: u64, to: u64) {
+    let g = volume.geometry
+    let id = from
+    while id < to {
+        let holding = volume.unowned(id)
+        let first = id
+        id += 1
+        while id < to && volume.unowned(id) == holding { id += 1 }
+        spans.push(Span { start: g.sector_of(Cluster { id: first }), sectors: (id - first) * g.cluster_sectors, holding })
+    }
+}
+
+priv fn Volume.unowned(volume: Volume, id: u64) -> Holding {
+    match volume.table.link(Cluster { id }) { .Free => .Free, .Bad => .Bad, _ => .Lost }
+}
+
+pub fn span_at(spans: [Span], sector: u64) -> Option<Span> {
+    let after = spans.partition_point { span => span.start <= sector }
+    if after == 0 || sector >= spans[after - 1].end() { .None } else { .Some(spans[after - 1]) }
+}
+
+pub fn Span.cut(span: Span, from: u64, to: u64, sector_bytes: u64) -> Span {
+    let start = std.num.max(span.start, from)
+    let end = std.num.min(span.end(), to)
+    let skipped = (start - span.start) * sector_bytes
+    Span {
+        start
+        sectors: end - start
+        holding: span.holding
+        logical: if span.bytes == 0 { 0 } else { span.logical + skipped }
+        bytes: std.num.min(span.bytes.saturating_sub(skipped), (end - start) * sector_bytes)
+    }
+}
+
+pub struct Fragmentation {
+    pub free: u64 = 0
+    pub holes: u64 = 0
+    pub largest: Option<Run> = .None
+    pub slack: u64 = 0
+    pub files: u64 = 0
+    pub folders: u64 = 0
+    pub breaks: u64 = 0
+    pub worst: Option<Holding> = .None
+    pub most_runs: u64 = 0
+}
+
+pub fn Volume.fragmentation(volume: Volume) -> Fragmentation {
+    let g = volume.geometry
+    let holes = volume.table.holes()
+    let found = Fragmentation { free: holes.len(), holes: holes.runs.len() }
+    for hole in holes.runs {
+        if found.largest is .Some(best) && best.count >= hole.count { continue }
+        found.largest = .Some(hole)
+    }
+    found.count_runs(volume.contents.root.runs.len(), .Root, true)
+    for i in 0..volume.contents.entries.len() {
+        let entry = volume.contents.entries[i]
+        found.count_runs(entry.chain.runs.len(), .Entry(i), entry.is_folder())
+        if !entry.is_folder() { found.slack += (entry.chain.len() * g.cluster_bytes()).saturating_sub(entry.record.size) }
+    }
+    found
+}
+
+priv fn Fragmentation.count_runs(mut found: Fragmentation, runs: u64, holding: Holding, is_folder: bool) {
+    if runs < 2 { return }
+    if is_folder { found.folders += 1 } else { found.files += 1 }
+    found.breaks += runs - 1
+    if runs > found.most_runs {
+        found.most_runs = runs
+        found.worst = .Some(holding)
+    }
+}

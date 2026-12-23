@@ -1,0 +1,199 @@
+namespace atoll
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Snapshot {
+    pub schema: str
+    pub label: str
+    pub serial: u32
+    pub oem: str
+    pub bits: u64
+    pub sector_bytes: u64
+    pub sectors: u64
+    pub sectors_per_cluster: u64
+    pub clusters: u64
+    pub data_start: u64
+    pub root_cluster: u64
+    pub root_slots: u64
+    pub root_start: u64
+    pub backup: u64
+    pub fsinfo: u64
+    pub table_sectors: u64
+    pub reserved: u64
+    pub copies: u64
+    pub free: u64
+    pub bad: u64
+    pub used: u64
+    pub files: u64
+    pub directories: u64
+    pub payload: u64
+    pub fragmented: u64
+    pub problems: Vec<Problem>
+    pub entries: Vec<SnapshotEntry>
+    pub spans: Vec<SnapshotSpan>
+    @std.Json(omit_empty: true)
+    pub image: Option<Vec<Piece>>
+}
+
+@derive(std.Json)
+pub struct Problem { pub text: str, pub harmless: bool }
+
+@derive(std.Json, Copy, Eq)
+@std.Json(rename_all: "lowercase")
+pub enum SnapshotKind { Reserved, Fat1, Fat2, Root, Dir, File, Free, Bad, Lost, Tail }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SnapshotEntry {
+    pub id: u64
+    pub parent: u64
+    pub kind: SnapshotKind
+    pub path: str
+    pub alias: str
+    pub flags: str
+    pub size: u64
+    pub first: u64
+    pub clusters: u64
+    pub runs: u64
+    pub record: u64
+    pub slot: u64
+    pub long_slots: u64
+    pub created: str
+    pub modified: str
+    pub accessed: str
+    @std.Json(omit_empty: true)
+    pub content: Option<str>
+}
+
+@derive(std.Json, Copy)
+pub struct SnapshotSpan {
+    pub start: u64
+    pub count: u64
+    pub kind: SnapshotKind
+    pub owner: u64
+    pub logical: u64
+    pub bytes: u64
+}
+
+@derive(std.Json)
+pub struct Piece { pub start: u64, pub data: str }
+
+pub enum Inclusion { Nothing, Files(Vec<str>), Everything }
+
+pub const MOST_EMBEDDED: u64 = 16 << 20
+
+pub fn Volume.snapshot(volume: Volume, inclusion: Inclusion) -> Snapshot fails { Error } {
+    let g = volume.geometry
+    let entries = [volume.snapshot_entry(i) for i in 0..volume.contents.entries.len()]
+    if inclusion is .Files(paths) { volume.include(paths, mut entries)? }
+    let files = volume.contents.entries.count { entry => !entry.is_folder() }
+    let split = volume.contents.entries.count { entry => entry.chain.runs.len() > 1 }
+    let payload: u64 = 0
+    for entry in volume.contents.entries { payload += entry.record.size }
+    Snapshot {
+        schema: "atoll/2"
+        label: volume.contents.label_text()
+        serial: volume.identity.serial ?? 0
+        oem: volume.identity.oem.clone()
+        bits: g.width.bits()
+        sector_bytes: g.sector_bytes
+        sectors: g.sectors
+        sectors_per_cluster: g.cluster_sectors
+        clusters: g.clusters
+        data_start: g.data_sector()
+        root_cluster: if g.root is .Chain(first) { first.id } else { 0 }
+        root_slots: g.root_slots()
+        root_start: g.root_sector()
+        backup: g.backup ?? 0
+        fsinfo: g.info ?? 0
+        table_sectors: g.table_sectors
+        reserved: g.reserved
+        copies: g.tables().len()
+        free: volume.usage.free
+        bad: volume.usage.bad
+        used: volume.usage.used
+        files
+        directories: volume.contents.entries.len() - files
+        payload
+        fragmented: if volume.contents.root.runs.len() > 1 { split + 1 } else { split }
+        problems: [Problem { text: "$fault", harmless: fault.is_harmless() } for fault in volume.faults]
+        entries
+        spans: [volume.snapshot_span(span) for span in volume.spans()]
+        image: if inclusion is .Everything { .Some(volume.pieces()?) } else { .None }
+    }
+}
+
+priv fn Volume.snapshot_entry(volume: Volume, i: u64) -> SnapshotEntry {
+    let entry = volume.contents.entries[i]
+    let record = entry.record
+    SnapshotEntry {
+        id: i + 1
+        parent: if entry.parent is .Some(parent) { parent + 1 } else { 0 }
+        kind: if entry.is_folder() { .Dir } else { .File }
+        path: entry.path.clone()
+        alias: record.short.text()
+        flags: attribute_text(record.attributes)
+        size: record.size
+        first: if record.first is .Some(first) { first.id } else { 0 }
+        clusters: entry.chain.len()
+        runs: entry.chain.runs.len()
+        record: volume.record_offset(i)
+        slot: record.slot
+        long_slots: record.long_slots
+        created: record.created.text(.Centisecond)
+        modified: record.modified.text(.Second)
+        accessed: record.accessed.text(.Day)
+        content: .None
+    }
+}
+
+priv fn Volume.snapshot_span(volume: Volume, span: Span) -> SnapshotSpan {
+    let owner: u64 = if span.holding is .Entry(i) { i + 1 } else { 0 }
+    let kind: SnapshotKind = match span.holding {
+        .Reserved => .Reserved,
+        .Table(side) => if side == .First { .Fat1 } else { .Fat2 },
+        .Root => .Root,
+        .Entry(i) => if volume.contents.entries[i].is_folder() { .Dir } else { .File },
+        .Free => .Free,
+        .Bad => .Bad,
+        .Lost => .Lost,
+        .Tail => .Tail,
+    }
+    SnapshotSpan { start: span.start, count: span.sectors, kind, owner, logical: span.logical, bytes: span.bytes }
+}
+
+priv fn Volume.include(volume: Volume, paths: [str], mut entries: Vec<SnapshotEntry>) fails { Error } {
+    let bytes: u64 = 0
+    for path in paths {
+        let i = volume.entry(path)?
+        if volume.contents.entries[i].is_folder() { fail .IsAFolder(path.clone()) }
+        bytes += volume.contents.entries[i].record.size
+        if bytes > MOST_EMBEDDED { fail .TooMuch }
+        entries[i].content = .Some(std.enc.base64_str(volume.content(i), .Standard))
+    }
+}
+
+priv fn Volume.pieces(volume: Volume) -> Vec<Piece> fails { Error } {
+    let size = volume.geometry.sector_bytes
+    let pieces: Vec<Piece> = []
+    let bytes: u64 = 0
+    let start: u64 = 0
+    while start < volume.geometry.sectors {
+        let end = start
+        while end < volume.geometry.sectors && !is_zero(volume.image[end * size..(end + 1) * size]) { end += 1 }
+        bytes += (end - start) * size
+        if bytes > MOST_EMBEDDED { fail .TooMuch }
+        if end > start { pieces.push(Piece { start, data: std.enc.base64_str(volume.image[start * size..end * size], .Standard) }) }
+        start = end + 1
+    }
+    pieces
+}
+
+priv fn is_zero(bytes: [u8]) -> bool {
+    let at: u64 = 0
+    while at < bytes.len() {
+        if std.bytes.load_u64_le(bytes, at) != 0 { return false }
+        at += 8
+    }
+    true
+}

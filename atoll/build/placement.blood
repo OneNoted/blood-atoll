@@ -1,0 +1,133 @@
+namespace atoll
+
+pub struct Placed {
+    pub name: Name
+    pub folder: Option<u64>
+    pub slots: u64
+    pub bytes: u64
+    pub chain: Chain
+}
+
+pub struct Placement {
+    pub blank: Blank
+    pub items: Vec<Item>
+    pub placed: Vec<Placed>
+    pub root: Chain
+    pub root_slots: u64
+    pub table: Table
+}
+
+pub fn Manifest.place(move manifest: Manifest, sizes: [u64]) -> Placement fails { Error } requires sizes.len() >= manifest.items.len() {
+    let Manifest { blank, items, bad } = move manifest
+    let g = blank.plan.geometry
+    let table = Table.blank(g)
+    let root_slots: u64 = if blank.label.is_some() { 1 } else { 0 }
+    let placed = name_items(items, sizes, g, mut root_slots)?
+    for range in bad { table.mark_bad(range.run) catch { cause => fail .Manifest { line: range.line, cause } } }
+    for i in 0..items.len() {
+        let .Pinned { sector, .. } = items[i].supply else { continue }
+        placed[i].chain = table.pin(sector, placed[i].bytes) catch { cause => fail .Manifest { line: items[i].line, cause } }
+    }
+    let holes = table.holes()
+    let root = Chain {}
+    if g.root is .Chain(first) {
+        root.push(first)
+        let extra = holes.claim(g.clusters_for(std.num.max(root_slots, 1) * RECORD) - 1) catch { room => fail .NoRoom(room) }
+        for run in extra.runs { root.append(run) }
+        table.connect(root)
+    }
+    for i in 0..items.len() {
+        if items[i].supply is .Pinned { .. } { continue }
+        let line = items[i].line
+        let bytes = if items[i].is_folder() { placed[i].slots * RECORD } else { placed[i].bytes }
+        if items[i].is_folder() && placed[i].slots > MOST_SLOTS { fail .Manifest { line, cause: .TooManySlots } }
+        placed[i].chain = holes.claim(g.clusters_for(bytes)) catch { room => fail .Manifest { line, cause: .NoRoom(room) } }
+        table.connect(placed[i].chain)
+    }
+    Placement { blank, items, placed, root, root_slots, table }
+}
+
+priv fn name_items(items: [Item], sizes: [u64], g: Geometry, mut root_slots: u64) -> Vec<Placed> fails { Error } {
+    let folders: std.BTreeMap<str, u64> = std.BTreeMap.new()
+    let taken: Vec<std.BTreeSet<str>> = [std.BTreeSet.new()]
+    let placed: Vec<Placed> = []
+    for i in 0..items.len() {
+        let line = items[i].line
+        let split = items[i].path.rfind("/") ?? 0
+        let parent = items[i].path[..split].clone()
+        let folder = folders.get_cloned(parent)
+        if parent != "" && folder.is_none() { fail .Manifest { line, cause: .Parent(parent) } }
+        let group = if folder is .Some(index) { index + 1 } else { 0 }
+        let name = reserve(mut taken[group], items[i].path[split + 1..].clone()) catch { cause => fail .Manifest { line, cause } }
+        if folder is .Some(index) { placed[index].slots += name.slots() } else { root_slots += name.slots() }
+        if g.root is .Slots(slots) && root_slots > slots { fail .Manifest { line, cause: .RootFull(slots) } }
+        if items[i].is_folder() { folders.insert(items[i].path.clone(), i) }
+        taken.push(std.BTreeSet.new())
+        placed.push(Placed { name, folder, slots: if items[i].is_folder() { 2 } else { 0 }, bytes: sizes[i], chain: Chain {} })
+    }
+    placed
+}
+
+priv fn reserve(mut taken: std.BTreeSet<str>, text: str) -> Name fails { ManifestError } {
+    let long = text.upper()
+    if taken.contains(long) { fail .Taken(text.clone()) }
+    let name = Name.choose(text, taken) catch { cause => fail .Name { name: text.clone(), cause } }
+    let short = name.short.text().upper()
+    if taken.contains(short) { fail .Taken(short) }
+    let _ = taken.insert(move long)
+    let _ = taken.insert(move short)
+    name
+}
+
+priv fn Table.mark_bad(mut table: Table, run: Run) fails { ManifestError } {
+    table.require_free(run)?
+    for id in run.first.id..=run.last().id { table.set(Cluster { id }, .Bad) }
+}
+
+priv fn Table.pin(mut table: Table, sector: u64, bytes: u64) -> Chain fails { ManifestError } {
+    let g = table.geometry
+    let .Some(first) = g.cluster_at(sector) else { fail .Pin(sector) }
+    if g.sector_of(first) != sector { fail .Pin(sector) }
+    let run = Run { first, count: g.clusters_for(bytes) }
+    table.require_free(run)?
+    let chain = Chain { runs: [run] }
+    table.connect(chain)
+    chain
+}
+
+priv fn Table.require_free(table: Table, run: Run) fails { ManifestError } {
+    let end = table.geometry.end()
+    if run.count == 0 || run.first.id < FIRST_CLUSTER.id || run.first.id >= end || run.count > end - run.first.id { fail .Range }
+    for id in run.first.id..=run.last().id { if table.link(Cluster { id }) != .Free { fail .Overlap(Cluster { id }) } }
+}
+
+pub fn Placement.draft(p: Placement, contents: [Vec<u8>]) -> Draft requires contents.len() >= p.items.len() {
+    let g = p.table.geometry
+    let draft = p.blank.frame(p.table)
+    let root = p.blank.root_records()
+    let folders = [p.links_of(i) for i in 0..p.items.len()]
+    for i in 0..p.items.len() {
+        let placed = p.placed[i]
+        let item = p.items[i]
+        let record = NewRecord {
+            name: placed.name.clone()
+            attributes: item.attributes
+            first: placed.chain.first()
+            size: if item.is_folder() { 0 } else { contents[i].len() }
+            stamp: item.stamp
+        }
+        if placed.folder is .Some(index) { record.push(g.width, mut folders[index]) } else { record.push(g.width, mut root) }
+        if !item.is_folder() { draft.fill(g, placed.chain, contents[i]) }
+    }
+    for i in 0..p.items.len() { if p.items[i].is_folder() { draft.fill(g, p.placed[i].chain, folders[i]) } }
+    if p.root.is_empty() { draft.write(g.root_sector() * g.sector_bytes, root) } else { draft.fill(g, p.root, root) }
+    draft
+}
+
+priv fn Placement.links_of(p: Placement, i: u64) -> Vec<u8> {
+    let links: Vec<u8> = []
+    if !p.items[i].is_folder() { return links }
+    let parent: Option<Cluster> = if p.placed[i].folder is .Some(index) { p.placed[index].chain.first() } else { .None }
+    push_links(mut links, p.placed[i].chain.runs[0].first, parent, p.items[i].stamp, p.table.geometry.width)
+    links
+}

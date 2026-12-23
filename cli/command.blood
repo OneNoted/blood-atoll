@@ -1,0 +1,245 @@
+namespace atoll.cli
+
+@derive(cli.Command)
+@cli.Command(name: "atoll", about: "Build, inspect, repair and compare FAT disk images")
+pub enum Command {
+    @cli.Command(help: "Show the layout, the label and the free space")
+    Info { disk: Disk },
+    @cli.Command(help: "Look for damage and name every problem")
+    Check { disk: Disk },
+    @cli.Command(help: "List files and folders")
+    List {
+        disk: Disk,
+        @cli.Command(short: "l", help: "Show aliases, all times and where the data starts")
+        long: bool,
+    },
+    @cli.Command(help: "Show everything about one file or folder")
+    Stat { disk: Disk, item: ItemPath },
+    @cli.Command(help: "Copy a file, or some bytes of it, out of the image")
+    Get {
+        disk: Disk,
+        item: ItemPath,
+        window: Window,
+        @cli.Command(positional: true, help: "New file; without it, the content goes to standard output")
+        out: Option<str>,
+    },
+    @cli.Command(help: "Show where the bytes of a file lie in the image")
+    Extents { disk: Disk, item: ItemPath, window: Window },
+    @cli.Command(help: "Compare two images file by file")
+    Compare {
+        disk: Disk,
+        @cli.Command(positional: true, help: "The other image")
+        other: str,
+        @cli.Command(help: "Compare names and contents only, not labels, times and attributes")
+        files: bool,
+    },
+
+    @cli.Command(help: "Show what every sector holds")
+    Map {
+        disk: Disk,
+        @cli.Command(help: "First sector", default: "0", value_name: "N")
+        first: u64,
+        @cli.Command(help: "How many sectors", value_name: "N")
+        count: Option<u64>,
+    },
+    @cli.Command(help: "Explain one sector and dump its bytes")
+    Sector {
+        disk: Disk,
+        @cli.Command(positional: true, help: "Sector number, from 0")
+        number: u64,
+    },
+    @cli.Command(help: "Save raw sectors to a file")
+    Slice {
+        disk: Disk,
+        @cli.Command(positional: true, help: "First sector")
+        first: u64,
+        @cli.Command(positional: true, help: "How many sectors")
+        count: u64,
+        @cli.Command(positional: true, help: "New file")
+        out: str,
+    },
+    @cli.Command(help: "Show how scattered files and free space are")
+    Fragments { disk: Disk },
+
+    @cli.Command(help: "Add a file, or replace one")
+    Put {
+        disk: Disk,
+        item: ItemPath,
+        @cli.Command(positional: true, help: "File to copy into the image")
+        source: str,
+        out: OutImage,
+        @cli.Command(help: "Replace the content of a file that is there")
+        replace: bool,
+    },
+    @cli.Command(help: "Add a folder")
+    Mkdir { disk: Disk, item: ItemPath, out: OutImage },
+    @cli.Command(help: "Remove a file or an empty folder and wipe its clusters")
+    Remove { disk: Disk, item: ItemPath, out: OutImage },
+    @cli.Command(help: "Rename or move a file or folder")
+    Move {
+        disk: Disk,
+        item: ItemPath,
+        @cli.Command(positional: true, help: "New path in the image")
+        to: str,
+        out: OutImage,
+    },
+    @cli.Command(help: "Change attributes and times")
+    Set {
+        disk: Disk,
+        item: ItemPath,
+        out: OutImage,
+        @cli.Command(help: "Change of R, H, S and A, such as +RH-A", value_name: "CHANGE", allow_hyphen_values: true)
+        attr: Option<str>,
+        @cli.Command(help: "Time for the entry, such as 2024-02-29T11:03:05", value_name: "TIME")
+        at: Option<str>,
+    },
+    @cli.Command(help: "Change the volume label and the serial number")
+    Label {
+        disk: Disk,
+        out: OutImage,
+        @cli.Command(help: "New label, up to 11 characters", value_name: "NAME", conflicts: "clear")
+        label: Option<str>,
+        @cli.Command(help: "Remove the label")
+        clear: bool,
+        @cli.Command(help: "New serial number, 8 hexadecimal digits", value_name: "HEX")
+        id: Option<str>,
+    },
+
+    @cli.Command(help: "Make an empty volume, or show its layout")
+    Format {
+        shape: Shape,
+        out: OutImage,
+        @cli.Command(help: "Label, up to 11 characters", value_name: "NAME")
+        label: Option<str>,
+        @cli.Command(help: "Serial number, 8 hexadecimal digits", value_name: "HEX")
+        id: Option<str>,
+    },
+    @cli.Command(help: "Make an image from a manifest and the files it names, or show the plan")
+    Build { manifest: ManifestFile, out: OutImage },
+    @cli.Command(help: "Compare every byte of an image with its manifest")
+    Verify {
+        manifest: ManifestFile,
+        @cli.Command(positional: true, help: "Image to compare")
+        image: str,
+    },
+    @cli.Command(help: "Write a C99 header that reads the files of a manifest without a filesystem")
+    Firmware {
+        manifest: ManifestFile,
+        @cli.Command(positional: true, help: "New header; without it, it goes to standard output")
+        out: Option<str>,
+    },
+    @cli.Command(help: "Move all files into a volume of another size, without gaps")
+    Repack { disk: Disk, shape: Shape, out: OutImage },
+
+    @cli.Command(help: "List the partitions of a disk image")
+    Volumes {
+        @cli.Command(positional: true, help: "Disk image")
+        image: str,
+    },
+    @cli.Command(help: "Copy one volume out of a partitioned or padded disk image")
+    Import {
+        disk: Disk,
+        @cli.Command(positional: true, help: "New image")
+        out: str,
+    },
+    @cli.Command(help: "Write an HTML page to explore the volume offline")
+    View {
+        disk: Disk,
+        @cli.Command(positional: true, help: "New HTML file")
+        out: str,
+        contents: Contents,
+    },
+    @cli.Command(help: "Write everything about the volume as JSON")
+    Snapshot {
+        disk: Disk,
+        @cli.Command(positional: true, help: "New JSON file; without it, it goes to standard output")
+        out: Option<str>,
+        contents: Contents,
+    },
+
+    @cli.Command(help: "Compare the spare copies of boot sector, FSInfo and allocation table")
+    Audit { disk: Disk },
+    @cli.Command(help: "Write a sound copy over a damaged one")
+    Repair {
+        disk: Disk,
+        out: OutImage,
+        @cli.Command(help: "Trust allocation table 1 or 2", value_name: "N")
+        table: Option<Copy>,
+        @cli.Command(help: "Trust the FAT32 boot sector at this byte, see audit", value_name: "BYTE")
+        boot: Option<u64>,
+        @cli.Command(help: "Count free clusters again and rewrite FSInfo")
+        counts: bool,
+    },
+    @cli.Command(help: "List chains of clusters that belong to no file")
+    Lost { disk: Disk },
+    @cli.Command(help: "Save the bytes of a lost chain")
+    Rescue {
+        disk: Disk,
+        @cli.Command(positional: true, help: "First cluster of the chain, see lost")
+        cluster: u64,
+        @cli.Command(positional: true, help: "New file")
+        out: str,
+    },
+    @cli.Command(help: "Put all lost chains into a new folder as files")
+    Reconnect { disk: Disk, item: ItemPath, out: OutImage },
+}
+
+@derive(cli.Command)
+pub struct Disk {
+    @cli.Command(positional: true, help: "Disk image")
+    image: str,
+    @cli.Command(short: "p", help: "Partition to use; needed when several hold a FAT volume", value_name: "N")
+    partition: Option<u64>,
+}
+
+@derive(cli.Command)
+pub struct ItemPath {
+    @cli.Command(positional: true, help: "Path in the image, such as /DOCS/NOTES.TXT")
+    path: str,
+}
+
+@derive(cli.Command)
+pub struct OutImage {
+    @cli.Command(positional: true, help: "New image; without it, nothing is written")
+    out: Option<str>,
+}
+
+@derive(cli.Command, Copy)
+pub struct Window {
+    @cli.Command(help: "First byte of the file", default: "0", value_name: "N")
+    from: u64,
+    @cli.Command(help: "How many bytes", value_name: "N")
+    length: Option<u64>,
+}
+
+@derive(cli.Command)
+pub struct ManifestFile {
+    @cli.Command(positional: true, help: "Manifest, see examples/buoy/buoy.atoll")
+    manifest: str,
+}
+
+@derive(cli.Command)
+pub struct Shape {
+    @cli.Command(positional: true, help: "floppy:360, 720, 1200, 1440 or 2880 KiB, or fat16:MIB, or fat32:MIB")
+    profile: str,
+    @cli.Command(help: "Bytes in a cluster", value_name: "BYTES")
+    cluster: Option<u64>,
+    @cli.Command(help: "Align the tables to this many sectors", value_name: "SECTORS")
+    align: Option<u64>,
+    @cli.Command(help: "Entries in the root directory, FAT16 only", value_name: "N")
+    slots: Option<u64>,
+}
+
+@derive(cli.Command)
+pub struct Contents {
+    @cli.Command(help: "Include the content of this file; may be repeated", value_name: "PATH", conflicts: "all")
+    include: Vec<str>,
+    @cli.Command(help: "Include every sector, also free space and deleted data")
+    all: bool,
+}
+
+@derive(cli.Value, Copy)
+pub enum Copy {
+    @cli.Value(name: "1") First,
+    @cli.Value(name: "2") Second,
+}
