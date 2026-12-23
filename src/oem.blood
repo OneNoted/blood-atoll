@@ -16,7 +16,7 @@ fn oem850(byte: u8) -> u32 requires byte >= 128 {
 
 fn ascii_only(text: str) fails { Invalid } {
     for i: u64 in 0..text.len {
-        if text[i] >= 128 { fail Invalid { why: "expected ASCII text" } }
+        if text.byte(i) >= 128 { fail Invalid { why: "expected ASCII text" } }
     }
 }
 

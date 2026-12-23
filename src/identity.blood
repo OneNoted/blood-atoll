@@ -3,8 +3,8 @@ namespace atoll
 fn hex_byte(b: u8) -> str {
     let digits = "0123456789ABCDEF"
     let text = ""
-    text.push_byte(digits[b.to_u64() / 16])
-    text.push_byte(digits[b.to_u64() % 16])
+    text.push_byte(digits.byte(b.to_u64() / 16))
+    text.push_byte(digits.byte(b.to_u64() % 16))
     text
 }
 

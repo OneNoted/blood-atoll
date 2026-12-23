@@ -42,7 +42,7 @@ fn packed_file(mut image: BuildImage, path: str, source: Layout, item: Item, sta
     let written: u64 = 0
     for run in extents(source, item.chain, size) {
         let at = start + run.logical
-        image.sources.insert(at, path)
+        image.sources.insert(at, path.clone())
         image.changes.patches.push(Patch { start: at, size: run.bytes, offset: run.physical, count: run.bytes })
         written += run.bytes
     }

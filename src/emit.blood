@@ -80,6 +80,6 @@ fn deliver(path: str, image: BuildImage, sector: u64, verify: bool) -> str needs
     let dst = std.sys.Fs.open(path, .CreateNew)?
     defer { let _ = try std.sys.Fs.close(move dst) }
     emit_image(dst, false, sector, image)?
-    std.sys.Fs.sync(dst)?
+    std.sys.Fs.sync(dst, .Stable)?
     "Built ${image.length} bytes"
 }

@@ -3,9 +3,9 @@ namespace atoll
 fn c_path(path: str) -> str {
     let literal = "\""
     for i: u64 in 0..path.len {
-        let c = path[i].to_u64()
+        let c = path.byte(i).to_u64()
         if c >= 32 && c <= 126 && c != 34 && c != 63 && c != 92 {
-            literal.push_byte(path[i])
+            literal.push_byte(path.byte(i))
         } else {
             literal.push("\\")
             literal.push_byte((48 + c / 64).to_u8())
@@ -84,9 +84,9 @@ fn firmware_header(volume: Creation, deployment: Deployment) -> str fails { Inva
 }
 
 fn save_text(output: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let bytes = std.text.to_bytes(text)
+    let bytes = std.bytes.of_str(text)
     let fd = std.sys.Fs.open(output, .CreateNew)?
     defer { let _ = try std.sys.Fs.close(move fd) }
     std.sys.Fs.write_all(fd, bytes.view_of())?
-    std.sys.Fs.sync(fd)?
+    std.sys.Fs.sync(fd, .Stable)?
 }

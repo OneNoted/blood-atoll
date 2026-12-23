@@ -17,7 +17,7 @@ test "deployment directories round trip through the normal reader" {
             payload.name == "Driver bundle.bin" && payload.flags == 33 && payload.size == 1025 &&
             payload.times.created.fine == 167 && stamp.created.fine == 167 &&
             patches[6].start == 30 * 512 && patches[6].count == 1025 && patches[6].size == 2048 &&
-            image.sources.contains_key(30u64 * 512) && image.order.len() == 7
+            image.sources.contains(30u64 * 512) && image.order.len() == 7
     } catch { _ => false }
     assert valid
 }
@@ -39,7 +39,7 @@ test "fragmented payload sources are retained for every extent" {
         let image = assemble(spec.volume, place_manifest(spec)?)?
         let runs = image.changes.patches
         runs.len() == 6 && runs[4].count == 168 * 1024 && runs[5].offset == runs[4].count &&
-            image.sources.contains_key(runs[4].start) && image.sources.contains_key(runs[5].start)
+            image.sources.contains(runs[4].start) && image.sources.contains(runs[5].start)
     } catch { _ => false }
     assert valid
 }

@@ -9,7 +9,7 @@ test "creation hundredths preserve odd seconds but modification rounds down" {
     assert time_text(times.created, false, true) == "2000-02-29T23:59:59.99"
     assert time_text(times.modified, false, false) == "2000-02-29T23:59:58"
     assert time_text(times.accessed, true, false) == "2000-02-29"
-    assert raw.get(12) == 24 && word(raw.view_of(), 26) == 4 && raw.get(28) == 12
+    assert raw.byte(12) == 24 && word(raw.view_of(), 26) == 4 && raw.byte(28) == 12
 }
 
 test "FAT year and calendar boundaries" {

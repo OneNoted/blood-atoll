@@ -2,8 +2,8 @@ namespace atoll
 
 fn restore_options(args: Vec<str>, job: Request) -> Request fails { Invalid } {
     if args.len() != 4 { fail Invalid { why: usage() } }
-    let parsed = job
-    parsed.output = args[2]
+    let parsed = job.clone()
+    parsed.output = args[2].clone()
     if args[3] == "--hints" { parsed.repair_hints = true }
     else if args[3] == "--fat=1" { parsed.table_number = 1 }
     else if args[3] == "--fat=2" { parsed.table_number = 2 }
@@ -38,7 +38,7 @@ fn restore_table(fd: std.os.Fd, d: Layout, header: [u8], job: Request) -> str ne
 
 fn fix_summary(mut changes: Changes, at: u64, old: std.bytes.Bytes, hints: Hints, primary: bool) -> bool {
     if !primary && !info_signature(old.view_of()) { return false }
-    let fresh = old
+    let fresh = old.clone()
     stamp(mut fresh, 0, "RRaA")
     stamp(mut fresh, 484, "rrAa")
     put_dword(mut fresh, 488, hints.free)

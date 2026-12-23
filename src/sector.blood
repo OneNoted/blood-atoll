@@ -12,7 +12,7 @@ fn sector_query(mut job: Request, args: Vec<str>) fails { Invalid } {
         return
     }
     if (job.action == "map" && args.len() == 4) || (job.action == "slice" && args.len() == 5) {
-        if job.action == "slice" { job.output = args[4] }
+        if job.action == "slice" { job.output = args[4].clone() }
         job.sector = decimal(args[2])?
         job.count = decimal(args[3])?
         if job.count == 0 { fail Invalid { why: "sector count must be positive" } }
@@ -37,7 +37,7 @@ fn clipped(span: Span, first: u64, end: u64, sector: u64) -> Span {
     if shift >= span.bytes { result.bytes = 0 }
     else { result.bytes = span.bytes - shift }
     if result.bytes > result.count * sector { result.bytes = result.count * sector }
-    result
+    result.clone()
 }
 
 fn span_table(d: Layout, book: Catalog, spans: Vec<Span>, first: u64, count: u64) -> str fails { Invalid } {

@@ -8,10 +8,10 @@ test "wide table rewrites preserve the reserved nibble on allocation and release
     link_chain(d, mut fat, chain)
     assert fat_entry(fat.view_of(), 32, 70000) == 70001
     assert fat_entry(fat.view_of(), 32, 70002) == 268435455
-    assert fat.get(70000 * 4 + 3) == 160
+    assert fat.byte(70000 * 4 + 3) == 160
     release(mut fat, 32, chain)
     assert fat_entry(fat.view_of(), 32, 70000) == 0
-    assert fat.get(70000 * 4 + 3) == 160
+    assert fat.byte(70000 * 4 + 3) == 160
 }
 
 test "record rewrites clear stale high bits and preserve legacy EA data" {
@@ -32,7 +32,7 @@ test "initial wide directory links preserve both high words" {
 }
 
 test "allocate across the 16-bit link boundary" {
-    let table = std.text.to_bytes(std.text.repeat("A", 65535 * 4))
+    let table = std.bytes.Bytes.from_vec(std.bytes.of_str(std.text.repeat("A", 65535 * 4)))
     let final = zeros(12)
     table.push_bytes(final.view_of())
     let d = sample_disk(32, 65536)

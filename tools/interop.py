@@ -16,7 +16,7 @@ def run(*args, expected=0):
 
 
 def atoll(*args, expected=0):
-    return run("transfusion", "run", "--", *args, expected=expected)
+    return run("build/atoll", *args, expected=expected)
 
 
 def validation(disk):

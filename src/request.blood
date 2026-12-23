@@ -28,17 +28,17 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
     for value in args {
         if value == "" { fail Invalid { why: "empty argument" } }
     }
-    let action = args[0]
-    let job = Request { action, image: args[1] }
+    let action = args[0].clone()
+    let job = Request { action: action.clone(), image: args[1].clone() }
     if action == "snapshot" || action == "view" {
         return snapshot_options(args, job)?
     }
     if action == "range" && (args.len() == 5 || args.len() == 6) {
-        job.path = args[2]
+        job.path = args[2].clone()
         if !job.path.starts_with("/") { fail Invalid { why: "expected an absolute path" } }
         job.offset = decimal(args[3])?
         job.count = decimal(args[4])?
-        if args.len() == 6 { job.output = args[5] }
+        if args.len() == 6 { job.output = args[5].clone() }
         return job
     }
     if action == "boots" && args.len() <= 3 {
@@ -54,33 +54,33 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
         if args[2].len != 1 { fail Invalid { why: "expected slot 0 to 4" } }
         job.count = decimal(args[2])?
         if job.count > 4 { fail Invalid { why: "expected slot 0 to 4" } }
-        job.output = args[3]
+        job.output = args[3].clone()
         return job
     }
     if action == "reconnect" && args.len() == 4 {
-        job.path = args[2]
-        job.output = args[3]
+        job.path = args[2].clone()
+        job.output = args[3].clone()
         return job
     }
     if action == "rescue" && args.len() == 4 {
         job.count = decimal(args[2])?
         if job.count < 2 { fail Invalid { why: "expected a data cluster number" } }
-        job.output = args[3]
+        job.output = args[3].clone()
         return job
     }
     if action == "restore" { return restore_options(args, job)? }
     if action == "compare" {
         if args.len() != 3 && (args.len() != 4 || args[3] != "--files") { fail Invalid { why: usage() } }
-        job.source = args[2]
+        job.source = args[2].clone()
         job.files_only = args.len() == 4
         return job
     }
     if action == "estimate" || action == "repack" {
         let start = if action == "estimate" { 3u64 } else { 4u64 }
         if args.len() < start { fail Invalid { why: usage() } }
-        if start == 4 { job.output = args[3] }
-        job.profile_args = ["plan", args[2]]
-        for i: u64 in start..args.len() { job.profile_args.push(args[i]) }
+        if start == 4 { job.output = args[3].clone() }
+        job.profile_args = ["plan", args[2].clone()]
+        for i: u64 in start..args.len() { job.profile_args.push(args[i].clone()) }
         return job
     }
     if action == "fit" && args.len() == 3 {
@@ -98,22 +98,22 @@ fn request(args: Vec<str>) -> Request fails { Invalid } {
     if action == "volume" { return volume_options(args, job)? }
     if action == "set" { return edit_options(args, job)? }
     if action == "move" && args.len() == 5 {
-        job.path = args[2]
-        job.destination = args[3]
+        job.path = args[2].clone()
+        job.destination = args[3].clone()
         if !job.path.starts_with("/") || !job.destination.starts_with("/") {
             fail Invalid { why: "expected absolute volume paths" }
         }
-        job.output = args[4]
+        job.output = args[4].clone()
         return job
     }
     let output = action == "get" || action == "mkdir" || action == "remove"
     let source = action == "put" || action == "replace"
     let query = action == "extents" || action == "stat"
     if (query && args.len() == 3) || (output && args.len() == 4) || (source && args.len() == 5) {
-        job.path = args[2]
+        job.path = args[2].clone()
         if !job.path.starts_with("/") { fail Invalid { why: "expected absolute volume path" } }
-        if output { job.output = args[3] }
-        if source { job.source = args[3]; job.output = args[4] }
+        if output { job.output = args[3].clone() }
+        if source { job.source = args[3].clone(); job.output = args[4].clone() }
         return job
     }
     fail Invalid { why: usage() }

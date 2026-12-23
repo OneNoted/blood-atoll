@@ -12,20 +12,20 @@ fn target(book: Catalog, path: str) -> Target fails { Invalid } {
         fail Invalid { why: "expected a non-root volume path" }
     }
     let at = path.len
-    while path[at - 1] != 47 { at -= 1 }
-    let name = path[at..path.len]
+    while path.byte(at - 1) != 47 { at -= 1 }
+    let name = path[at..path.len].clone()
     if at == 1 { return Target { parent: Chain {}, name } }
     let folder = locate(book, path[0..at - 1])?
     if !folder.entry.directory { fail Invalid { why: "parent is not a directory" } }
     if folder.path.len + name.len + 1 > 1024 { fail Invalid { why: "canonical path too long" } }
     if folder.depth >= 32 { fail Invalid { why: "directory depth limit exceeded" } }
     if (folder.entry.flags & 1) != 0 { fail Invalid { why: "read-only parent" } }
-    Target { parent: folder.chain, name, folder_path: folder.path, depth: folder.depth }
+    Target { parent: folder.chain.clone(), name, folder_path: folder.path.clone(), depth: folder.depth }
 }
 
 fn add_entry(d: Layout, fat: std.bytes.Bytes, folder: Folder, name: ShortName, dir: bool, size: u64, budget: u64) -> Changes fails { Invalid } {
-    let table = fat
-    let parent = folder
+    let table = fat.clone()
+    let parent = folder.clone()
     let count = if dir { 1u64 } else { (size + unit(d) - 1) / unit(d) }
     let chain = allocate(d, mut table, count)?
     let first = first_id(chain)

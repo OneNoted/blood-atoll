@@ -11,7 +11,8 @@ struct Supply {
     size: u64 = 0
 }
 
-copy struct BadRange {
+@derive(Copy)
+struct BadRange {
     line: u64,
     first: u64,
     count: u64
@@ -44,7 +45,7 @@ fn supply(fields: Vec<str>, line: u64, time: FatTime) -> Supply fails { Invalid 
     if fields.len() != base && fields.len() != base + 1 {
         fail Invalid { why: "wrong number of fields for $kind" }
     }
-    let path = fields[base - 1]
+    let path = fields[base - 1].clone()
     if path.len > 1024 || !path.starts_with("/") || path.ends_with("/") || path.contains("//") {
         fail Invalid { why: "expected an absolute destination path" }
     }
@@ -56,7 +57,7 @@ fn supply(fields: Vec<str>, line: u64, time: FatTime) -> Supply fails { Invalid 
     }
     let item = Supply { line, path, directory, flags, time }
     if !directory {
-        item.source = fields[base - 2]
+        item.source = fields[base - 2].clone()
         clean_source(item.source)?
     }
     if kind == "pin" {
@@ -69,7 +70,7 @@ fn supply(fields: Vec<str>, line: u64, time: FatTime) -> Supply fails { Invalid 
 fn fields_at(text: str) -> Vec<str> fails { Invalid } {
     if text.len > 4096 { fail Invalid { why: "manifest line exceeds 4096 bytes" } }
     for i: u64 in 0..text.len {
-        let c = text[i]
+        let c = text.byte(i)
         if (c < 32 && c != 9) || c == 127 { fail Invalid { why: "unexpected control byte" } }
     }
     let fields = text.split("\t")
@@ -81,14 +82,14 @@ fn fields_at(text: str) -> Vec<str> fails { Invalid } {
 
 fn manifest_header(fields: Vec<str>) -> Creation fails { Invalid } {
     if fields.len() < 2 || fields[0] != "volume" { fail Invalid { why: "first line must declare a volume" } }
-    let args = ["format", fields[1], "manifest"]
-    for i: u64 in 2..fields.len() { args.push(fields[i]) }
+    let args: Vec<str> = ["format", fields[1].clone(), "manifest"]
+    for i: u64 in 2..fields.len() { args.push(fields[i].clone()) }
     creation(args)?
 }
 
 fn line_text(raw: str) -> str {
-    if raw.ends_with("\r") { return raw[0..raw.len - 1] }
-    raw
+    if raw.ends_with("\r") { return raw[0..raw.len - 1].clone() }
+    raw.clone()
 }
 
 fn parse_manifest(text: str) -> Manifest fails { Invalid } {

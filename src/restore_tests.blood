@@ -27,14 +27,14 @@ test "restoration refuses dirty and recorded I/O error flags even with valid suc
 }
 
 test "reconstruct damaged primary summary without replacing vendor data" {
-    let bytes = std.text.to_bytes(std.text.repeat("A", 512))
+    let bytes = std.bytes.Bytes.from_vec(std.bytes.of_str(std.text.repeat("A", 512)))
     let changes = Changes {}
     let hints = Hints { free: 64000, next: 70555 }
     assert !fix_summary(mut changes, 3584, bytes, hints, false)
     assert fix_summary(mut changes, 512, bytes, hints, true)
-    let updated = changes.patches[0].literal
+    let updated = changes.patches[0].literal.clone()
     assert info_signature(updated.view_of()) && !info_signature(bytes.view_of())
-    assert updated.get(4) == 65 && updated.get(483) == 65 && updated.get(496) == 65 && updated.get(507) == 65
+    assert updated.byte(4) == 65 && updated.byte(483) == 65 && updated.byte(496) == 65 && updated.byte(507) == 65
     assert dword(updated.view_of(), 488) == 64000 && dword(updated.view_of(), 492) == 70555
     assert !fix_summary(mut changes, 512, updated, hints, true)
     assert changes.patches.len() == 1

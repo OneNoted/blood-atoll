@@ -1,6 +1,7 @@
 namespace atoll
 
-copy struct Extent {
+@derive(Copy)
+struct Extent {
     logical: u64,
     physical: u64,
     clusters: u64,
@@ -14,12 +15,12 @@ fn item_index(book: Catalog, path: str) -> u64 {
     if parts.len() > 33 { return missing }
     let parent: u64 = 0
     for p: u64 in 1..parts.len() {
-        let key = parts[p].to_uppercase()
+        let key = parts[p].upper()
         let found = missing
         for i: u64 in 0..book.items.len() {
             let item = book.items[i]
             if item.parent != parent { continue }
-            if item.entry.name.to_uppercase() == key || item.entry.short.to_uppercase() == key {
+            if item.entry.name.upper() == key || item.entry.short.upper() == key {
                 found = i
                 break
             }
@@ -34,7 +35,7 @@ fn item_index(book: Catalog, path: str) -> u64 {
 fn locate(book: Catalog, path: str) -> Item fails { Invalid } {
     let index = item_index(book, path)
     if index == book.items.len() { fail Invalid { why: "no such volume path" } }
-    book.items[index]
+    book.items[index].clone()
 }
 
 fn extents(d: Layout, chain: Chain, length: u64) -> Vec<Extent> {
@@ -80,5 +81,5 @@ fn extract(fd: std.os.Fd, runs: Vec<Extent>, output: str) needs { std.sys.Fs } f
     for run in runs {
         transfer(fd, dst, run.physical, run.bytes)?
     }
-    std.sys.Fs.sync(dst)?
+    std.sys.Fs.sync(dst, .Stable)?
 }

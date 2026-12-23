@@ -29,7 +29,7 @@ test "unsupported boot signatures and full roots prevent relabeling" {
     let root = Folder { chain: Chain {}, raw: slot_record("FIRST      ", 0, 0, 0, 0) }
     let table = zeros(0)
     let full = try { relabel(sample_disk(16, 5000), mut root, mut table, "LABEL      ")?; false } catch { _ => true }
-    assert rejected && full && root.raw.get(0) == 70
+    assert rejected && full && root.raw.byte(0) == 70
 }
 
 test "volume options preserve a literal serial of zero" {

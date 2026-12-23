@@ -19,13 +19,13 @@ test "packed headers relocate serial fields and keep exact OEM labels" {
     boot.set(38, 41u8)
     put_dword(mut boot, 39, 16909060)
     let ok = try {
-        let label = std.text.to_bytes("BOAT       ")
+        let label = std.bytes.Bytes.from_vec(std.bytes.of_str("BOAT       "))
         label.set(0, 144u8)
         let plan = fat32(34, FormatOptions {})?
         let wide = packed_boot(boot.view_of(), sample_disk(12, 500), plan, label.view_of())?
         let back = packed_boot(wide.view_of(), plan.disk, floppy(720)?, label.view_of())?
-        dword(wide.view_of(), 67) == 16909060 && wide.get(71) == 144 &&
-            dword(back.view_of(), 39) == 16909060 && back.get(43) == 144
+        dword(wide.view_of(), 67) == 16909060 && wide.byte(71) == 144 &&
+            dword(back.view_of(), 39) == 16909060 && back.byte(43) == 144
     } catch { _ => false }
     assert ok
 }

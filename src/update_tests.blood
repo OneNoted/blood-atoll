@@ -8,8 +8,8 @@ fn edit_full(action: str, size: u64, flags: u8) -> Changes fails { Invalid } {
     put_dword(mut raw, 28, 1536)
     let dir = directory(raw.view_of(), 0, 0)?
     let book = Catalog {}
-    book.items.push(Item { entry: dir.entries[0], parent: 0, depth: 1, chain: path, path: "/full.bin" })
-    let job = Request { action, image: "disk", path: "/FULL.BIN", output: "next" }
+    book.items.push(Item { entry: dir.entries[0].clone(), parent: 0, depth: 1, chain: path, path: "/full.bin" })
+    let job = Request { action: action.clone(), image: "disk", path: "/FULL.BIN", output: "next" }
     plan_edit(disk, fat, Folder { chain: Chain {}, raw }, "FULL.BIN", book, job, size)?
 }
 

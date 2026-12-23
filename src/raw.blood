@@ -44,11 +44,11 @@ fn raw_extent(d: Layout, job: Request) -> Extent fails { Invalid } {
 }
 
 fn raw_command(fd: std.os.Fd, d: Layout, job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    let region = raw_extent(d, job)?
+    let area = raw_extent(d, job)?
     if job.action == "hex" {
-        let data = read_exact(fd, region.physical, region.bytes)?
-        return hexdump(data.view_of(), region.physical)
+        let data = read_exact(fd, area.physical, area.bytes)?
+        return hexdump(data.view_of(), area.physical)
     }
-    extract(fd, [region], job.output)?
-    "Extracted ${region.bytes} raw bytes"
+    extract(fd, [area], job.output)?
+    "Extracted ${area.bytes} raw bytes"
 }

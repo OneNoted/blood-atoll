@@ -12,7 +12,7 @@ test "metadata offsets are relative to the selected volume and exclude trailing 
 }
 
 test "slot selection never falls back to another primary or raw image" {
-    let parts = [raw_part(2048)]
+    let parts: Vec<Partition> = [raw_part(2048)]
     let raw = try { choose_partition(parts, 0)?.length } catch { _ => 0u64 }
     let wrong = try { let _ = choose_partition(parts, 1)?; false } catch { _ => true }
     assert raw == 2048 && wrong

@@ -1,7 +1,7 @@
 namespace atoll
 
 fn zeros(size: u64) -> std.bytes.Bytes {
-    std.text.to_bytes(std.text.repeat("\0", size))
+    std.bytes.Bytes.zeroed(size)
 }
 
 fn put_word(mut buf: std.bytes.Bytes, offset: u64, value: u64) {
@@ -15,7 +15,7 @@ fn put_dword(mut buf: std.bytes.Bytes, offset: u64, value: u64) {
 }
 
 fn stamp(mut buf: std.bytes.Bytes, offset: u64, text: str) {
-    for i: u64 in 0..text.len { buf.set(offset + i, text[i]) }
+    for i: u64 in 0..text.len { buf.set(offset + i, text.byte(i)) }
 }
 
 fn label_field(label: str) -> str fails { Invalid } {
@@ -24,8 +24,8 @@ fn label_field(label: str) -> str fails { Invalid } {
         fail Invalid { why: "expected a label up to 11 bytes without dots or outer spaces" }
     }
     ascii_only(label)?
-    let bytes = std.text.to_bytes(label)
-    let name = short_field(bytes.view_of(), false, true, true)?.to_ascii_uppercase()
+    let bytes = std.bytes.of_str(label)
+    let name = std.text.ascii_upper_str(short_field(bytes.view_of(), false, true, true)?)
     if name == "NO NAME" { fail Invalid { why: "NO NAME is reserved for an unlabeled volume" } }
     name.push(std.text.repeat(" ", 11 - name.len))
     name

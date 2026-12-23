@@ -12,7 +12,7 @@ fn build_folders(volume: Creation, deployment: Deployment) -> Vec<std.bytes.Byte
     let folders: Vec<std.bytes.Bytes> = []
     let root = std.bytes.Bytes.new()
     if volume.label != "NO NAME    " {
-        root = new_record(ShortName { field: volume.label }, 8u8, 0, 0)
+        root = new_record(ShortName { field: volume.label.clone() }, 8u8, 0, 0)
     }
     folders.push(root)
     for node in plan.nodes {
@@ -51,7 +51,7 @@ fn add_source(mut image: BuildImage, d: Layout, node: BuildNode) fails { Invalid
     for i: u64 in first..image.changes.patches.len() {
         let run = image.changes.patches[i]
         if run.offset != offset { fail Invalid { why: "source offsets out of sequence" } }
-        image.sources.insert(run.start, node.entry.source)
+        image.sources.insert(run.start, node.entry.source.clone())
         offset += run.count
     }
     if offset != node.entry.size { fail Invalid { why: "file exceeds allocation" } }
@@ -70,11 +70,11 @@ fn assemble(volume: Creation, deployment: Deployment) -> BuildImage fails { Inva
         add_summaries(mut image.changes, d, hints.free, hints.next)
     }
     let folders = build_folders(volume, deployment)?
-    patch_folder(mut image.changes, d, Folder { chain: deployment.root_chain, raw: folders[0] })
+    patch_folder(mut image.changes, d, Folder { chain: deployment.root_chain.clone(), raw: folders[0].clone() })
     for i: u64 in 0..plan.nodes.len() {
         let node = plan.nodes[i]
         if node.entry.directory {
-            patch_folder(mut image.changes, d, Folder { chain: node.chain, raw: folders[i + 1] })
+            patch_folder(mut image.changes, d, Folder { chain: node.chain, raw: folders[i + 1].clone() })
         } else {
             add_source(mut image, d, node)?
         }

@@ -3,13 +3,13 @@ namespace atoll
 test "recovered entries expose entire cluster counts and preserve high pointers" {
     let d = sample_disk(32, 80000)
     let chain = Chain { ids: [7], runs: 1 }
-    let parts = [LostSegment { head: 70001, count: 6, shared: false, end: "eoc" }]
+    let parts: Vec<LostSegment> = [LostSegment { head: 70001, count: 6, shared: false, end: "eoc" }]
     let ok = try {
         let raw = found_records(d, chain, parts)?
         let dir = read_directory(raw.view_of(), 7, 0, true)?
         let e = dir.entries[0]
         e.name == "CL070001.CHK" && e.first == 70001 && e.flags == 33 &&
-            e.size == 3072 && raw.len() == 512 && raw.get(96) == 0
+            e.size == 3072 && raw.len() == 512 && raw.byte(96) == 0
     } catch { _ => false }
     assert ok
 }

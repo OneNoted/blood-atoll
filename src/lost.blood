@@ -33,7 +33,7 @@ fn walk_lost(d: Layout, fat: [u8], head: u64, incoming: [u8], mut visited: std.b
         if value == 0 { part.end = "free"; break }
         if value == reserved + 7 { part.end = "bad"; break }
         if incoming[next] >= 2 { part.end = "join"; break }
-        if visited.get(next) != 0 { fail Invalid { why: "inconsistent lost cluster index" } }
+        if visited.byte(next) != 0 { fail Invalid { why: "inconsistent lost cluster index" } }
         id = next
     }
     if part.end == "eoc" { part.next = 0 }
@@ -51,11 +51,11 @@ fn lost_segments(d: Layout, fat: [u8], live: Ownership) -> Vec<LostSegment> fail
             continue
         }
         if !in_range(d, id) { fail Invalid { why: "orphan has a reserved cluster number" } }
-        if in_range(d, next) && incoming.get(next) < 2 { incoming.set(next, incoming.get(next) + 1u8) }
+        if in_range(d, next) && incoming.byte(next) < 2 { incoming.set(next, incoming.byte(next) + 1u8) }
     }
     for phase: u64 in 0..2 {
         for id: u64 in 2..d.clusters + 2 {
-            if visited.get(id) != 0 || (phase == 0 && incoming.get(id) == 1) { continue }
+            if visited.byte(id) != 0 || (phase == 0 && incoming.byte(id) == 1) { continue }
             if output.len() >= 8192 { fail Invalid { why: "more than 8192 lost segments" } }
             output.push(walk_lost(d, fat, id, incoming.view_of(), mut visited, live)?)
         }
@@ -79,7 +79,7 @@ fn isolated_chain(d: Layout, fat: [u8], live: Ownership, parts: Vec<LostSegment>
     for part in parts {
         if part.head != head { continue }
         if !isolated(part) { fail Invalid { why: "cluster $head does not start an isolated chain" } }
-        let owners = live
+        let owners = live.clone()
         let chain = trace(d, fat, mut owners, head)?
         if chain.ids.len() != part.count || chain.runs != part.runs {
             fail Invalid { why: "isolated chain disagrees with segment index" }

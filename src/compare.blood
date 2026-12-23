@@ -25,7 +25,7 @@ fn entry_difference(a: Entry, b: Entry, files_only: bool) -> str {
 fn match_entries(a: Catalog, b: Catalog, files_only: bool) -> Vec<u64> fails { Invalid } {
     if !files_only && a.label != b.label { fail Invalid { why: "volume label changed" } }
     let by_path: Map<str, u64> = Map.new()
-    for i: u64 in 0..b.items.len() { by_path.insert(b.items[i].path, i) }
+    for i: u64 in 0..b.items.len() { by_path.insert(b.items[i].path.clone(), i) }
     let order: Vec<u64> = []
     for item in a.items {
         let i = by_path.get(item.path) ?? fail Invalid { why: "missing path ${item.path}" }
@@ -35,15 +35,16 @@ fn match_entries(a: Catalog, b: Catalog, files_only: bool) -> Vec<u64> fails { I
     }
     if b.items.len() > a.items.len() {
         let present: Map<str, bool> = Map.new()
-        for item in a.items { present.insert(item.path, true) }
+        for item in a.items { present.insert(item.path.clone(), true) }
         for item in b.items {
-            if !present.contains_key(item.path) { fail Invalid { why: "extra path ${item.path}" } }
+            if !present.contains(item.path) { fail Invalid { why: "extra path ${item.path}" } }
         }
     }
     order
 }
 
-copy struct JointRead {
+@derive(Copy)
+struct JointRead {
     left: u64,
     right: u64,
     bytes: u64
@@ -71,7 +72,7 @@ fn compare_payload(fd: std.os.Fd, left: Vec<Extent>, other: std.os.Fd, right: Ve
         let b = read_exact(other, read.right, read.bytes)?
         if !std.bytes.eq(a.view_of(), b.view_of()) {
             let i: u64 = 0
-            while i < read.bytes && a.get(i) == b.get(i) { i += 1 }
+            while i < read.bytes && a.byte(i) == b.byte(i) { i += 1 }
             fail Invalid { why: "$path: payload differs at file byte ${at + i} (image offsets ${read.left + i}, ${read.right + i})" }
         }
         at += read.bytes

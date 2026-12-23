@@ -32,10 +32,10 @@ fn connect_plan(d: Layout, fat: std.bytes.Bytes, root: Folder, book: Catalog, na
     if parts.len() + book.items.len() + 1 > 8192 { fail Invalid { why: "recovery exceeds entry limit" } }
     let needed = ((parts.len() + 2) * 32 + unit(d) - 1) / unit(d)
     if needed * unit(d) > book.dir_budget { fail Invalid { why: "recovery exceeds directory budget" } }
-    let table = fat
+    let table = fat.clone()
     let chain = allocate(d, mut table, needed)?
     let raw = found_records(d, chain, parts)?
-    let parent = root
+    let parent = root.clone()
     let record = new_record(name, 16u8, first_id(chain), 0)
     let entry = named_sequence(name, record)?
     insert_records(mut parent, d, mut table, 0, entry.view_of())?

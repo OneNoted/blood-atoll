@@ -1,7 +1,7 @@
 namespace atoll
 
 fn patch_issue(edits: Vec<Patch>) -> str {
-    try { let _ = order_patches(Changes { patches: edits }, 1024, 20)?; "" } catch { Invalid { why } => why }
+    try { let _ = order_patches(Changes { patches: edits.clone() }, 1024, 20)?; "" } catch { Invalid { why } => why }
 }
 
 test "out of order extents retain original stream offsets" {
@@ -18,9 +18,9 @@ test "out of order extents retain original stream offsets" {
 
 test "copy plan preflights exclusive ranges before writing" {
     let prefix = Patch { start: 0, size: 511 }
-    assert patch_issue([prefix, Patch { start: 511, size: 513 }]) == ""
-    assert patch_issue([prefix, Patch { start: 510, size: 1 }]).contains("overlapping")
-    assert patch_issue([prefix, prefix]).contains("duplicate")
+    assert patch_issue([prefix.clone(), Patch { start: 511, size: 513 }]) == ""
+    assert patch_issue([prefix.clone(), Patch { start: 510, size: 1 }]).contains("overlapping")
+    assert patch_issue([prefix.clone(), prefix]).contains("duplicate")
     assert patch_issue([Patch { start: 1024, size: 1 }]).contains("outside")
     assert patch_issue([Patch { start: 4, size: 0 }]).contains("outside")
 }

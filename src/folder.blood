@@ -14,7 +14,7 @@ fn folder_id(d: Layout, chain: Chain) -> u64 {
 fn open_folder(fd: std.os.Fd, d: Layout, book: Catalog, parent: Chain) -> Folder needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let chain = if parent.ids.len() == 0 { book.root_chain } else { parent }
     let raw = folder_bytes(fd, d, chain)?
-    Folder { chain, raw }
+    Folder { chain: chain.clone(), raw }
 }
 
 fn folder_bytes(fd: std.os.Fd, d: Layout, chain: Chain) -> std.bytes.Bytes needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
@@ -49,7 +49,8 @@ fn splice(original: [u8], at: u64, data: [u8]) -> std.bytes.Bytes {
     buf
 }
 
-copy struct SlotRange {
+@derive(Copy)
+struct SlotRange {
     start: u64,
     tail: bool
 }

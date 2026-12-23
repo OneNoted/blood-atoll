@@ -7,7 +7,7 @@ import { inspectBrowser } from "./browser.mjs"
 
 const root = mkdtempSync(join(tmpdir(), "atoll-"))
 const path = name => join(root, name)
-const atoll = (...args) => execFileSync("transfusion", ["run", "--", ...args], { encoding: "utf8" })
+const atoll = (...args) => execFileSync("build/atoll", args, { encoding: "utf8" })
 
 function fixture() {
   const manifest = "examples/buoy/buoy.atoll"

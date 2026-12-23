@@ -34,7 +34,7 @@ test "pins require aligned nonempty exclusive extents" {
 }
 
 test "reuse holes for multiple allocations and split only when required" {
-    let holes = [Hole { first: 3, count: 1 }, Hole { first: 10, count: 5 }, Hole { first: 21, count: 2 }]
+    let holes: Vec<Hole> = [Hole { first: 3, count: 1 }, Hole { first: 10, count: 5 }, Hole { first: 21, count: 2 }]
     let valid = try {
         let a = claim(mut holes, 4)?
         let b = claim(mut holes, 3)?

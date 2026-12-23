@@ -5,7 +5,7 @@ fn attributes(flags: u8) -> str {
     let text = ""
     let mask: u8 = 1
     for i: u64 in 0..names.len {
-        if (flags & mask) != 0 { text.push_byte(names[i]) }
+        if (flags & mask) != 0 { text.push_byte(names.byte(i)) }
         else { text.push("-") }
         mask *= 2
     }

@@ -1,6 +1,7 @@
 namespace atoll
 
-copy struct Partition {
+@derive(Copy)
+struct Partition {
     slot: u64,
     kind: u8,
     start: u64,

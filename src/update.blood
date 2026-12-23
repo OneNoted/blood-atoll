@@ -12,8 +12,8 @@ fn clear_released(mut changes: Changes, d: Layout, table: [u8], old: Chain) {
 
 fn update_entry(d: Layout, fat: std.bytes.Bytes, folder: Folder, item: Item, remove: bool, size: u64) -> Changes fails { Invalid } {
     let changes = Changes {}
-    let table = fat
-    let parent = folder
+    let table = fat.clone()
+    let parent = folder.clone()
     release(mut table, d.bits, item.chain)
     let offset = item.entry.slot * 32
     if remove {

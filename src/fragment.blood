@@ -48,7 +48,7 @@ fn fragmentation(d: Layout, spans: Vec<Span>, book: Catalog) -> Fragmentation {
         stats.jumps += runs - 1
         if stats.most < runs {
             stats.most = runs
-            stats.worst = item.path
+            stats.worst = item.path.clone()
         }
     }
     stats

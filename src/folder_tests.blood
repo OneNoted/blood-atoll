@@ -21,7 +21,7 @@ test "consuming the end marker hides stale entries beyond it" {
     folder.raw.set(32, 65u8)
     let row = slot_record("NEW        ", 32, 0, 0, 0)
     let ok = try { insert_records(mut folder, disk, mut fat, 0, row.view_of())?; true } catch { _ => false }
-    assert ok && folder.raw.get(0) == 78 && folder.raw.get(32) == 0
+    assert ok && folder.raw.byte(0) == 78 && folder.raw.byte(32) == 0
     let too_many = dot_records(2, 0)
     let issue = try { insert_records(mut folder, disk, mut fat, 512, too_many.view_of())?; "" } catch { Invalid { why } => why }
     assert issue.contains("fixed root")
@@ -32,7 +32,7 @@ test "extend a full folder across an occupied cluster and patch both physical ra
     let fat = initial_table(d)
     set_link(mut fat, 12, 2, 4095)
     set_link(mut fat, 12, 3, 4095)
-    let full = std.text.to_bytes(std.text.repeat("A", 512))
+    let full = std.bytes.Bytes.from_vec(std.bytes.of_str(std.text.repeat("A", 512)))
     let folder = Folder { chain: Chain { ids: [2], runs: 1 }, raw: full }
     let row = slot_record("NEXT       ", 32, 0, 0, 0)
     let fail_small = try { insert_records(mut folder, d, mut fat, 511, row.view_of())?; false } catch { _ => true }
@@ -43,5 +43,5 @@ test "extend a full folder across an occupied cluster and patch both physical ra
     let changes = Changes {}
     patch_folder(mut changes, d, folder)
     assert changes.patches.len() == 2
-    assert changes.patches[1].start == 35 * 512 && changes.patches[1].literal.get(0) == 78
+    assert changes.patches[1].start == 35 * 512 && changes.patches[1].literal.byte(0) == 78
 }

@@ -28,9 +28,9 @@ fn owned_extents(d: Layout, book: Catalog) -> Map<u64, Span> fails { Invalid } {
         }
         for extent in extents(d, item.chain, size) {
             let start = extent.physical / d.geo.sector
-            if owned.contains_key(start) { fail Invalid { why: "duplicate extent at sector $start" } }
+            if owned.contains(start) { fail Invalid { why: "duplicate extent at sector $start" } }
             owned.insert(start, Span {
-                start, count: extent.clusters * d.geo.group, kind, owner: i,
+                start, count: extent.clusters * d.geo.group, kind: kind.clone(), owner: i,
                 logical: extent.logical, bytes: extent.bytes
             })
         }
@@ -64,7 +64,7 @@ fn sector_map(d: Layout, fat: [u8], book: Catalog) -> Vec<Span> fails { Invalid 
     let spans: Vec<Span> = []
     for r in regions(d) {
         if r.name == "data" { data_spans(mut spans, d, fat, book)? }
-        else { spans.push(Span { start: r.start, count: r.count, kind: r.name }) }
+        else { spans.push(Span { start: r.start, count: r.count, kind: r.name.clone() }) }
     }
     let position: u64 = 0
     for span in spans {
@@ -83,7 +83,7 @@ fn containing(spans: Vec<Span>, sector: u64) -> Span fails { Invalid } {
         let span = spans[mid]
         if sector < span.start { hi = mid }
         else if sector >= span.start + span.count { lo = mid + 1 }
-        else { return span }
+        else { return span.clone() }
     }
     fail Invalid { why: "sector $sector outside volume" }
 }

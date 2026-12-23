@@ -1,7 +1,7 @@
 namespace atoll
 
 fn slot_record(name: str, flags: u8, lower: u8, id: u8, length: u8) -> std.bytes.Bytes {
-    let data = std.text.to_bytes(name)
+    let data = std.bytes.Bytes.from_vec(std.bytes.of_str(name))
     data.push_byte(flags)
     data.push_byte(lower)
     for i: u64 in 13..32 {
@@ -51,5 +51,5 @@ test "malformed directory and unsafe path components fail" {
     assert dir_issue(slot_record("A B        ", 0, 0, 0, 0), 0, 0).contains("space")
     assert dir_issue(slot_record("           ", 32, 0, 0, 0), 0, 0).contains("missing")
     assert dir_issue(slot_record("ITEM       ", 64, 0, 0, 0), 0, 0).contains("reserved")
-    assert dir_issue(std.text.to_bytes("x"), 0, 0).contains("partial")
+    assert dir_issue(std.bytes.Bytes.from_vec(std.bytes.of_str("x")), 0, 0).contains("partial")
 }

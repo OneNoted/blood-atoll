@@ -7,7 +7,7 @@ fn atlas_document(frame: str, css: str, index: str, client: str) -> str fails { 
         !sections[2].starts_with("</script>") || !sections[2].ends_with("<script>") || !sections[3].starts_with("</script>") {
         fail Invalid { why: "unexpected viewer frame" }
     }
-    if css == "" || client == "" || css.to_ascii_uppercase().contains("</STYLE") || client.to_ascii_uppercase().contains("</SCRIPT") {
+    if css == "" || client == "" || std.text.ascii_upper_str(css).contains("</STYLE") || std.text.ascii_upper_str(client).contains("</SCRIPT") {
         fail Invalid { why: "expected inline viewer assets" }
     }
     if index.contains("<") || !index.starts_with("{") || !index.ends_with("}") {
@@ -20,7 +20,7 @@ fn atlas_document(frame: str, css: str, index: str, client: str) -> str fails { 
     html.push(sections[2])
     html.push(client)
     html.push(sections[3])
-    html
+    html.clone()
 }
 
 fn view_document(index: str) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {

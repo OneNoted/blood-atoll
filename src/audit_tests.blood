@@ -20,7 +20,7 @@ test "top bits and unused tail bytes do not imply logical drift" {
 
 test "audit bounds output and rejects nonexistent copies" {
     let a = zeros(1000)
-    let b = std.text.to_bytes(std.text.repeat("A", 1000))
+    let b = std.bytes.Bytes.from_vec(std.bytes.of_str(std.text.repeat("A", 1000)))
     let d = sample_disk(16, 498)
     let drift = try { mirror_drift(d, a.view_of(), b.view_of())? } catch { _ => Drift {} }
     assert drift.entries == 500 && drift.details.contains("488 more") && drift.details.len < 1024

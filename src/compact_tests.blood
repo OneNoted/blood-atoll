@@ -3,7 +3,7 @@ namespace atoll
 test "compact VFAT records preserve alias dates flags and exact UTF16 slots" {
     let ok = try {
         let raw = dot_records(6, 0)
-        let tombstone = std.text.to_bytes(std.text.repeat("A", 32))
+        let tombstone = std.bytes.Bytes.from_vec(std.bytes.of_str(std.text.repeat("A", 32)))
         tombstone.set(0, 229u8)
         raw.push_bytes(tombstone.view_of())
         let name = ShortName { field: "MAP~1   DAT", display: "Signalling 🚦.dat" }
@@ -17,7 +17,7 @@ test "compact VFAT records preserve alias dates flags and exact UTF16 slots" {
         let file = parsed.entries[0]
         let end = out.raw.len() - 32
         file.first == 4 && file.flags == 39 && file.short == "MAP~1.DAT" &&
-            file.name == name.display && out.raw.get(end + 13) == 118 &&
+            file.name == name.display && out.raw.byte(end + 13) == 118 &&
             std.bytes.eq(out.raw.view_of()[64..end], seq.view_of()[0..seq.len() - 32])
     } catch { _ => false }
     assert ok
@@ -44,7 +44,7 @@ test "compact output stops at the terminator and retains OEM label bytes" {
     let stale = slot_record("STALE      ", 32, 0, 3, 7)
     label.push_bytes(stale.view_of())
     let out = try { compact_records(label.view_of(), false, true, Packing {}, 32)? } catch { _ => PackedDirectory {} }
-    assert out.raw.len() == 32 && out.label.len() == 11 && out.label.get(0) == 144
+    assert out.raw.len() == 32 && out.label.len() == 11 && out.label.byte(0) == 144
 }
 
 test "reject unmapped clusters, legacy field conflicts and undersized destination" {

@@ -5,8 +5,8 @@ fn encode_hex(raw: [u8]) -> str {
     let text = ""
     for i: u64 in 0..raw.len {
         let c = raw[i].to_u64()
-        text.push_byte(digits[c / 16])
-        text.push_byte(digits[c % 16])
+        text.push_byte(digits.byte(c / 16))
+        text.push_byte(digits.byte(c % 16))
     }
     text
 }
@@ -46,5 +46,5 @@ fn embed_image(fd: std.os.Fd, d: Layout, index: str) -> str needs { std.sys.Fs }
     }
     let out = index[0..index.len - 1]
     out.push(",\"image\":{${sparse.fields}}}")
-    out
+    out.clone()
 }

@@ -1,64 +1,71 @@
-[tools]
-python = "3.14.7"
-node = "26.13.1"
-rust = "1.96.1"
-
-[tools."cargo:AfkaraLP/transfusion"]
-version = "rev:543fb88ec255ab785ac9098b5693c81f5394a580"
-locked = true
-install_env = { TRANSFUSION_RUNTIME = "0", CARGO_BUILD_JOBS = "2", CARGO_NET_GIT_FETCH_WITH_CLI = "true" }
-
 [tasks.check]
-run = "transfusion check"
+run = "blood check"
+
+[tasks.lint]
+run = "blood lint"
 
 [tasks.test]
-depends = ["check"]
-run = "transfusion test"
+run = "blood test"
 
-[tasks.run]
-run = "transfusion run --"
+[tasks.build]
+run = ["mkdir -p build", "blood build -o build/atoll"]
 
 [tasks.interop]
+depends = ["build"]
 run = "python3 tools/interop.py"
 
 [tasks.formats]
+depends = ["build"]
 run = "python3 tools/formats.py"
 
 [tasks.edits]
+depends = ["build"]
 run = "python3 tools/edits.py"
 
 [tasks.names]
+depends = ["build"]
 run = "python3 tools/names.py"
 
 [tasks.metadata]
+depends = ["build"]
 run = "python3 tools/metadata.py"
 
 [tasks.maps]
+depends = ["build"]
 run = "python3 tools/maps.py"
 
 [tasks.deploy]
+depends = ["build"]
 run = "python3 tools/deploy.py"
 
-[tasks.wide]
-run = "python3 tools/wide.py"
-
 [tasks.wide-edits]
+depends = ["build"]
 run = "python3 tools/wide_edits.py"
 
+[tasks.wide]
+depends = ["build"]
+run = "python3 tools/wide.py"
+
 [tasks.firmware]
+depends = ["build"]
 run = "python3 tools/firmware.py"
 
 [tasks.repack]
+depends = ["build"]
 run = "python3 tools/repack.py"
 
 [tasks.recovery]
+depends = ["build"]
 run = "python3 tools/recovery.py"
 
-[tasks.atlas]
-run = "node tools/atlas.mjs"
+[tasks.containers]
+depends = ["build"]
+run = "python3 tools/containers.py"
 
 [tasks.snapshots]
+depends = ["build"]
 run = "python3 tools/snapshots.py"
 
-[tasks.containers]
-run = "python3 tools/containers.py"
+[tasks.atlas]
+depends = ["build"]
+run = "node tools/atlas.mjs"

@@ -1,6 +1,7 @@
 namespace atoll
 
-copy struct Hole {
+@derive(Copy)
+struct Hole {
     first: u64,
     count: u64
 }

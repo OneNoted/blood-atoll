@@ -28,14 +28,14 @@ fn short_field(raw: [u8], lower: bool, label: bool, initial: bool) -> str fails 
         let c = raw[i]
         if i == 0 && initial && c == 5 { c = 229u8 }
         if c < 32 || c == 127 { fail Invalid { why: "control byte in short name" } }
-        if c >= 128 { text.push_char(oem850(c)); continue }
+        if c >= 128 { text.push_char(std.text.Char(oem850(c))); continue }
         if !label && (c == 32 || c == 46) { fail Invalid { why: "misplaced space or dot in short name" } }
         if c == 34 || c == 42 || c == 43 || c == 44 || c == 47 || (c >= 58 && c <= 63) || (c >= 91 && c <= 93) || c == 124 {
             fail Invalid { why: "forbidden short name character" }
         }
         text.push_byte(c)
     }
-    if lower { return text.to_lowercase() }
+    if lower { return text.lower() }
     text
 }
 

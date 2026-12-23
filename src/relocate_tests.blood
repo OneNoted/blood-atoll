@@ -18,10 +18,10 @@ test "renaming keeps dates, attributes and allocation fields" {
 fn moving_folder(dest: Target) -> str {
     let book = Catalog {}
     let e = Entry { name: "test", short: "test", long_count: 0, first: 2, directory: true, flags: 16, slot: 1, size: 0 }
-    let main = Item { path: "/test", parent: 0, depth: 1, chain: Chain { ids: [2] }, entry: e }
-    book.items.push(main)
-    book.items.push(Item { path: "/test/test", parent: 2, depth: 2, chain: Chain { ids: [3] }, entry: e })
-    try { check_destination(book, main, dest)?; "" } catch { Invalid { why } => why }
+    let main = Item { path: "/test", parent: 0, depth: 1, chain: Chain { ids: [2] }, entry: e.clone() }
+    book.items.push(main.clone())
+    book.items.push(Item { path: "/test/test", parent: 2, depth: 2, chain: Chain { ids: [3] }, entry: e.clone() })
+    try { check_destination(book, main.clone(), dest)?; "" } catch { Invalid { why } => why }
 }
 
 test "reject moves under a descendant and account for full subtree depth" {

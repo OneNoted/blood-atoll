@@ -2,7 +2,8 @@ namespace atoll
 
 struct Invalid { why: str }
 
-copy struct Geometry {
+@derive(Copy)
+struct Geometry {
     sector: u64 = 512,
     group: u64 = 1,
     reserved: u64 = 1,
@@ -16,7 +17,8 @@ copy struct Geometry {
     backup: u64 = 0
 }
 
-copy struct Layout {
+@derive(Copy)
+struct Layout {
     geo: Geometry,
     bits: u64,
     root: u64,

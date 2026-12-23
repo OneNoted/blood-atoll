@@ -14,7 +14,7 @@ test "wide deployment reserves the initial root and allocates its tail around pi
         let infos: u64 = 0
         for p in image.changes.patches {
             if p.start == 0 || p.start == 6 * 512 {
-                if p.literal.get(510) == 85 { boot_copies += 1 }
+                if p.literal.byte(510) == 85 { boot_copies += 1 }
             }
             if p.start == 512 || p.start == 7 * 512 {
                 if info_signature(p.literal.view_of()) &&
@@ -34,7 +34,7 @@ test "empty FAT32 deployments retain one allocated root cluster" {
         let spec = parse_manifest("volume\tfat32:34")?
         let deployment = place_manifest(spec)?
         let folders = build_folders(spec.volume, deployment)?
-        folders[0].len() == 512 && folders[0].get(0) == 0 && deployment.root_chain.ids.len() == 1
+        folders[0].len() == 512 && folders[0].byte(0) == 0 && deployment.root_chain.ids.len() == 1
     } catch { _ => false }
     assert valid
 }

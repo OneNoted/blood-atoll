@@ -1,13 +1,15 @@
 namespace atoll
 
-copy struct Plan {
+@derive(Copy)
+struct Plan {
     disk: Layout,
     heads: u64,
     track: u64,
     drive: u8
 }
 
-copy struct FormatOptions {
+@derive(Copy)
+struct FormatOptions {
     cluster: u64 = 0,
     alignment: u64 = 8,
     slots: u64 = 512

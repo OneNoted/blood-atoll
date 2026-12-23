@@ -8,7 +8,7 @@ fn named_record(text: str, short: str, attributes: u8, id: u8) -> std.bytes.Byte
 }
 
 test "orphan long records cannot silently attach to later files" {
-    let short = std.text.to_bytes("GARDEN~1TXT")
+    let short = std.bytes.Bytes.from_vec(std.bytes.of_str("GARDEN~1TXT"))
     let bytes = try { encode_long("Garden plans.txt", short.view_of())? } catch { _ => zeros(64) }
     assert dir_issue(bytes, 0, 0).contains("orphan")
     let deleted = zeros(32)

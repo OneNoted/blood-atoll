@@ -21,7 +21,7 @@ fn boot_positions(length: u64, extra: u64, declared: u64) -> Vec<u64> fails { In
     let seen: Map<u64, bool> = Map.new()
     let candidates: Vec<u64> = [0, 3072, 6144, 12288, 24576, declared, extra]
     for at in candidates {
-        if at <= length - 512 && !seen.contains_key(at) {
+        if at <= length - 512 && !seen.contains(at) {
             offsets.push(at)
             seen.insert(at, true)
         }

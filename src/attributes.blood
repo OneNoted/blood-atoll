@@ -1,6 +1,7 @@
 namespace atoll
 
-copy struct Flags {
+@derive(Copy)
+struct Flags {
     enable: u8 = 0,
     disable: u8 = 0
 }
@@ -14,15 +15,15 @@ fn flag_mask(letter: u8) -> u8 fails { Invalid } {
 }
 
 fn flag_change(text: str) -> Flags fails { Invalid } {
-    if text.len < 2 || (text[0] != 43 && text[0] != 45) {
+    if text.len < 2 || (text.byte(0) != 43 && text.byte(0) != 45) {
         fail Invalid { why: "begin attribute changes with + or -" }
     }
     let changes = Flags {}
     let setting = false
     let need_letter = false
-    let code = text.to_ascii_uppercase()
+    let code = std.text.ascii_upper_str(text)
     for i: u64 in 0..code.len {
-        let c = code[i]
+        let c = code.byte(i)
         if c == 43 || c == 45 {
             if need_letter { fail Invalid { why: "empty attribute group" } }
             setting = c == 43
@@ -41,9 +42,9 @@ fn flag_change(text: str) -> Flags fails { Invalid } {
 
 fn edit_options(args: Vec<str>, job: Request) -> Request fails { Invalid } {
     if args.len() < 5 || args.len() > 6 || !args[2].starts_with("/") { fail Invalid { why: usage() } }
-    let parsed = job
-    parsed.path = args[2]
-    parsed.output = args[3]
+    let parsed = job.clone()
+    parsed.path = args[2].clone()
+    parsed.output = args[3].clone()
     let has_attr = false
     for i: u64 in 4..args.len() {
         let arg = args[i]
@@ -60,7 +61,7 @@ fn edit_options(args: Vec<str>, job: Request) -> Request fails { Invalid } {
 }
 
 fn revise_metadata(mut record: std.bytes.Bytes, flags: Flags, time: FatTime) fails { Invalid } {
-    let old = record.get(11)
+    let old = record.byte(11)
     if time.date != 0 {
         if (old & 1) != 0 && (flags.disable & 1) == 0 {
             fail Invalid { why: "clear read-only with --attr=-R to change timestamps" }
@@ -79,5 +80,5 @@ fn set_metadata(fd: std.os.Fd, d: Layout, book: Catalog, job: Request) -> str ne
     let changes = Changes {}
     replace_bytes(mut changes, offset, record)
     write_copy(fd, d.geo.sector * d.geo.sectors, fd, 0, changes, job.output)?
-    "${item.path}  ${attributes(record.get(11))}"
+    "${item.path}  ${attributes(record.byte(11))}"
 }

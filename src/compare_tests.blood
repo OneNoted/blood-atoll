@@ -2,7 +2,7 @@ namespace atoll
 
 test "logical comparison ignores entry order and cluster movement" {
     let a = packing_example()
-    let b = Catalog { label: a.label, items: [a.items[1], a.items[0]] }
+    let b = Catalog { label: a.label.clone(), items: [a.items[1].clone(), a.items[0].clone()] }
     b.items[0].entry.first = 14152
     b.items[0].entry.slot = 3
     let ok = try {

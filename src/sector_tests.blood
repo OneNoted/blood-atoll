@@ -19,7 +19,7 @@ test "clip a file run through partial and all-slack sectors" {
 
 test "map windows stop at their requested bounds" {
     let d = sample_disk(12, 2847)
-    let spans = [Span { kind: "root", start: 19, count: 14 }, Span { kind: "free", start: 33, count: 2847 }]
+    let spans: Vec<Span> = [Span { kind: "root", start: 19, count: 14 }, Span { kind: "free", start: 33, count: 2847 }]
     let table = try { span_table(d, Catalog {}, spans, 32, 3)? } catch { _ => "" }
     assert table.contains("32\t32\t1\troot") && table.contains("33\t34\t2\tfree")
     assert sector_report(d, Catalog {}, spans[0], 32).contains("208 through 223")

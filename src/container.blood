@@ -41,7 +41,7 @@ fn candidate_report(fd: std.os.Fd, part: Partition, header: [u8]) -> str needs {
     if part.slot != 0 && partition_bits(part.kind) == 0 { return "unsupported\t-\t-\t-" }
     try {
         volume_health(check_candidate(fd, header, part)?)
-    } catch { Invalid { why } => "rejected: $why\t-\t-\t-" }
+    } catch { Invalid { why } => "rejected: $why\t-\t-\t-", _ => ? }
 }
 
 fn volume_table(fd: std.os.Fd, first: [u8], length: u64, checked: bool) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {

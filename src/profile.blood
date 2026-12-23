@@ -4,7 +4,7 @@ fn decimal(text: str) -> u64 fails { Invalid } {
     if text.len == 0 || text.len > 10 { fail Invalid { why: "expected one to ten decimal digits" } }
     let value: u64 = 0
     for i: u64 in 0..text.len {
-        let c = text[i]
+        let c = text.byte(i)
         if c < 48 || c > 57 { fail Invalid { why: "invalid decimal number" } }
         value = value * 10 + c.to_u64() - 48
     }
@@ -26,9 +26,9 @@ fn profile(args: Vec<str>, start: u64) -> Plan fails { Invalid } {
     for i: u64 in start..args.len() {
         let kv = args[i].split("=")
         if kv.len() != 2 { fail Invalid { why: "expected --option=number" } }
-        let name = kv[0]
-        if fields.contains_key(name) { fail Invalid { why: "duplicate format option" } }
-        fields.insert(name, true)
+        let name = kv[0].clone()
+        if fields.contains(name) { fail Invalid { why: "duplicate format option" } }
+        fields.insert(name.clone(), true)
         let n = decimal(kv[1])?
         if n == 0 { fail Invalid { why: "expected a positive option value" } }
         if name == "--align" { opt.alignment = n }
@@ -37,7 +37,7 @@ fn profile(args: Vec<str>, start: u64) -> Plan fails { Invalid } {
         else { fail Invalid { why: "unknown format option" } }
     }
     if spec[0] == "fat32" {
-        if fields.contains_key("--slots") { fail Invalid { why: "FAT32 has no fixed root slots" } }
+        if fields.contains("--slots") { fail Invalid { why: "FAT32 has no fixed root slots" } }
         return fat32(size, opt)?
     }
     fat16(size, opt)?

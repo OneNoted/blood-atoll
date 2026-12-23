@@ -10,16 +10,16 @@ fn reserved_name(base: str) -> bool {
     if base == "CON" || base == "PRN" || base == "AUX" || base == "NUL" || base == "CLOCK$" {
         return true
     }
-    base.len == 4 && (base.starts_with("COM") || base.starts_with("LPT")) && base[3] >= 49 && base[3] <= 57
+    base.len == 4 && (base.starts_with("COM") || base.starts_with("LPT")) && base.byte(3) >= 49 && base.byte(3) <= 57
 }
 
 fn case_mask(name: str, bit: u8) -> u8 fails { Invalid } {
     ascii_only(name)?
-    let bytes = std.text.to_bytes(name)
+    let bytes = std.bytes.of_str(name)
     let field = short_field(bytes.view_of(), false, false, false)?
     if field != name { fail Invalid { why: "unexpected trailing space" } }
-    if name.to_ascii_uppercase() == name { return 0u8 }
-    if name.to_ascii_lowercase() == name { return bit }
+    if std.text.ascii_upper_str(name) == name { return 0u8 }
+    if std.text.ascii_lower_str(name) == name { return bit }
     fail Invalid { why: "mixed-case component needs a long name" }
 }
 
@@ -32,10 +32,10 @@ fn short_name(name: str) -> ShortName fails { Invalid } {
     let ext = if parts.len() == 2 { parts[1] } else { "" }
     if ext.len > 3 { fail Invalid { why: "extension exceeds three bytes" } }
     let casing = case_mask(base, 8u8)? | case_mask(ext, 16u8)?
-    let field = base.to_ascii_uppercase()
+    let field = std.text.ascii_upper_str(base)
     if reserved_name(field) { fail Invalid { why: "reserved DOS name" } }
     field.push(std.text.repeat(" ", 8 - base.len))
-    field.push(ext.to_ascii_uppercase())
+    field.push(std.text.ascii_upper_str(ext))
     field.push(std.text.repeat(" ", 3 - ext.len))
     ShortName { field, casing }
 }

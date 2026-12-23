@@ -2,8 +2,8 @@ namespace atoll
 
 fn snapshot_options(args: Vec<str>, job: Request) -> Request fails { Invalid } {
     if args.len() < 3 { fail Invalid { why: usage() } }
-    let parsed = job
-    parsed.output = args[2]
+    let parsed = job.clone()
+    parsed.output = args[2].clone()
     if args.len() == 4 && args[3] == "--embed" {
         parsed.embed = true
         return parsed
@@ -14,7 +14,7 @@ fn snapshot_options(args: Vec<str>, job: Request) -> Request fails { Invalid } {
         if !option.starts_with("--include=/") || option.len == 11 {
             fail Invalid { why: "choose --embed or one or more --include=/PATH options" }
         }
-        parsed.includes.push(option[10..option.len])
+        parsed.includes.push(option[10..option.len].clone())
     }
     parsed
 }
@@ -28,7 +28,7 @@ fn included_files(book: Catalog, paths: Vec<str>) -> Vec<u64> fails { Invalid } 
         if index == book.items.len() { fail Invalid { why: "unknown file $path" } }
         let item = book.items[index]
         if item.entry.directory { fail Invalid { why: "cannot include directory ${item.path}" } }
-        if used.contains_key(index) { fail Invalid { why: "duplicate inclusion of ${item.path}" } }
+        if used.contains(index) { fail Invalid { why: "duplicate inclusion of ${item.path}" } }
         used.insert(index, true)
         bytes += item.entry.size
         if bytes > 1048576 { fail Invalid { why: "selected files exceed 1 MiB" } }
@@ -64,5 +64,5 @@ fn include_payloads(fd: std.os.Fd, d: Layout, book: Catalog, index: str, paths: 
         out.push("\"${n + 1}\":\"$hex\"")
     }
     out.push("}}")
-    out
+    out.clone()
 }

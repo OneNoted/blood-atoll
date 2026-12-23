@@ -1,6 +1,7 @@
 namespace atoll
 
-copy struct Hints {
+@derive(Copy)
+struct Hints {
     free: u64 = 0,
     next: u64 = 4294967295
 }
@@ -39,7 +40,7 @@ fn update_counts(mut edits: Changes, g: Geometry, hints: Hints, backup: bool) {
 }
 
 fn write_edit(fd: std.os.Fd, d: Layout, src: std.os.Fd, size: u64, changes: Changes, output: str) needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
-    let edits = changes
+    let edits = changes.clone()
     if d.bits == 32 && d.geo.fsinfo != 0 {
         let hints = planned_hints(d, changes)?
         let mirror = backup_info_sector(d.geo)

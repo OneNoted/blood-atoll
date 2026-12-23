@@ -49,10 +49,10 @@ fn audit_copy(fd: std.os.Fd, d: Layout, header: [u8], bytes: [u8], n: u64) -> st
         catch { Invalid { why } => return "$heading\nRejected: $why" }
     let text = "$heading\n${space_report(d, space)}"
     let advice = try { reserved_check(fd, d, header, space)? }
-        catch { Invalid { why } => "\nReserved metadata error: $why" }
+        catch { Invalid { why } => "\nReserved metadata error: $why", _ => ? }
     text.push(advice)
     let status = try { summary(catalog(fd, d, bytes)?) }
-        catch { Invalid { why } => "Rejected: $why" }
+        catch { Invalid { why } => "Rejected: $why", _ => ? }
     text.push("\n$status")
     text
 }

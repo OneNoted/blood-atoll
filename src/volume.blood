@@ -8,8 +8,8 @@ struct IdentityChange {
 
 fn volume_options(args: Vec<str>, job: Request) -> Request fails { Invalid } {
     if args.len() < 4 || args.len() > 5 { fail Invalid { why: usage() } }
-    let parsed = job
-    parsed.output = args[2]
+    let parsed = job.clone()
+    parsed.output = args[2].clone()
     let change = IdentityChange {}
     for i: u64 in 3..args.len() {
         let option = args[i]
@@ -42,20 +42,20 @@ fn relabel(d: Layout, mut root: Folder, mut table: std.bytes.Bytes, field: str) 
         return
     }
     if field == "NO NAME    " { return }
-    let record = new_record(ShortName { field }, 8u8, 0, 0)
+    let record = new_record(ShortName { field: field.clone() }, 8u8, 0, 0)
     insert_records(mut root, d, mut table, 0, record.view_of())?
 }
 
 fn patch_identity(mut header: std.bytes.Bytes, wide: bool, change: IdentityChange) fails { Invalid } {
     let at = if wide { 66u64 } else { 38u64 }
-    if header.get(at) != 41 { fail Invalid { why: "extended FAT boot record required" } }
+    if header.byte(at) != 41 { fail Invalid { why: "extended FAT boot record required" } }
     if change.label != "" { stamp(mut header, at + 5, change.label) }
     if change.set_serial { put_dword(mut header, at + 1, change.serial) }
 }
 
 fn volume_edit(fd: std.os.Fd, d: Layout, header: std.bytes.Bytes, fat: std.bytes.Bytes, book: Catalog, job: Request) -> str needs { std.sys.Fs } fails { Invalid, std.sys.IoError } {
     let changes = Changes {}
-    let boot = header
+    let boot = header.clone()
     patch_identity(mut boot, d.bits == 32, job.identity)?
     replace_bytes(mut changes, 0, boot)
     if d.bits == 32 && d.geo.backup != 0 {
@@ -64,7 +64,7 @@ fn volume_edit(fd: std.os.Fd, d: Layout, header: std.bytes.Bytes, fat: std.bytes
     let grew = false
     if job.identity.label != "" {
         let root = open_folder(fd, d, book, Chain {})?
-        let table = fat
+        let table = fat.clone()
         relabel(d, mut root, mut table, job.identity.label)?
         patch_folder(mut changes, d, root)
         grew = root.chain.ids.len() != book.root_chain.ids.len()

@@ -17,12 +17,12 @@ struct Siblings {
 }
 
 fn reserve_name(mut group: Siblings, leaf: str) -> ShortName fails { Invalid } {
-    let key = leaf.to_uppercase()
-    if group.names.contains_key(key) { fail Invalid { why: "destination name already in use" } }
+    let key = leaf.upper()
+    if group.names.contains(key) { fail Invalid { why: "destination name already in use" } }
     let chosen = select_name(group.names, leaf)?
     let record = new_record(chosen, 0u8, 0, 0)
-    let alternate = alias(record.view_of())?.to_uppercase()
-    if group.names.contains_key(alternate) { fail Invalid { why: "short alias already in use" } }
+    let alternate = alias(record.view_of())?.upper()
+    if group.names.contains(alternate) { fail Invalid { why: "short alias already in use" } }
     group.names.insert(key, true)
     group.names.insert(alternate, true)
     chosen
@@ -32,12 +32,12 @@ fn build_node(entry: Supply, folders: Map<str, u64>, mut names: Vec<Siblings>) -
     let path = entry.path
     if path.split("/").len() > 33 { fail Invalid { why: "destination exceeds 32 components" } }
     let i = path.len
-    while path[i - 1] != 47 { i -= 1 }
+    while path.byte(i - 1) != 47 { i -= 1 }
     let folder = path[0..i - 1]
-    let leaf = path[i..path.len]
+    let leaf = path[i..path.len].clone()
     let parent = folders.get(folder) ?? fail Invalid { why: "declare parent $folder first, using its exact spelling" }
     let name = reserve_name(mut names[parent], leaf)?
-    BuildNode { entry, name, parent }
+    BuildNode { entry: entry.clone(), name, parent }
 }
 
 fn slots_for_name(name: ShortName) -> u64 {
@@ -50,7 +50,7 @@ fn blueprint(spec: Manifest) -> Blueprint fails { Invalid } {
     let plan = Blueprint {}
     let folders: Map<str, u64> = Map.new()
     folders.insert("", 0u64)
-    let names = [Siblings {}]
+    let names: Vec<Siblings> = [Siblings {}]
     plan.slots.push(if spec.volume.label == "NO NAME    " { 0u64 } else { 1u64 })
     for entry in spec.entries {
         let node = try { build_node(entry, folders, mut names)? }
@@ -62,7 +62,7 @@ fn blueprint(spec: Manifest) -> Blueprint fails { Invalid } {
         plan.nodes.push(node)
         names.push(Siblings {})
         plan.slots.push(if entry.directory { 2u64 } else { 0u64 })
-        if entry.directory { folders.insert(entry.path, plan.nodes.len()) }
+        if entry.directory { folders.insert(entry.path.clone(), plan.nodes.len()) }
     }
     plan
 }

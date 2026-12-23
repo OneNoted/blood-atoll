@@ -1,6 +1,7 @@
 namespace atoll
 
-copy struct PackedRun {
+@derive(Copy)
+struct PackedRun {
     first: u64,
     count: u64
 }
@@ -33,7 +34,7 @@ fn pack_range(mut pack: Packing, d: Layout, old: u64, count: u64) fails { Invali
     if count > limit - pack.next {
         fail Invalid { why: "need $count clusters with ${limit - pack.next} remaining" }
     }
-    if pack.runs.contains_key(old) { fail Invalid { why: "duplicate source allocation" } }
+    if pack.runs.contains(old) { fail Invalid { why: "duplicate source allocation" } }
     pack.runs.insert(old, PackedRun { first: pack.next, count })
     pack.next += count
 }

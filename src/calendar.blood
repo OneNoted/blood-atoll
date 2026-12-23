@@ -1,12 +1,14 @@
 namespace atoll
 
-copy struct FatTime {
+@derive(Copy)
+struct FatTime {
     date: u64 = 0,
     clock: u64 = 0,
     fine: u64 = 0
 }
 
-copy struct Times {
+@derive(Copy)
+struct Times {
     created: FatTime,
     modified: FatTime,
     accessed: FatTime
@@ -23,8 +25,8 @@ fn valid_date(year: u64, month: u64, day: u64) -> bool {
 }
 
 fn local_time(text: str) -> FatTime fails { Invalid } {
-    if (text.len != 19 && text.len != 22) || text[4] != 45 || text[7] != 45 ||
-        text[10] != 84 || text[13] != 58 || text[16] != 58 || (text.len == 22 && text[19] != 46) {
+    if (text.len != 19 && text.len != 22) || text.byte(4) != 45 || text.byte(7) != 45 ||
+        text.byte(10) != 84 || text.byte(13) != 58 || text.byte(16) != 58 || (text.len == 22 && text.byte(19) != 46) {
         fail Invalid { why: "expected YYYY-MM-DDTHH:MM:SS or YYYY-MM-DDTHH:MM:SS.cc" }
     }
     let y = decimal(text[0..4])?

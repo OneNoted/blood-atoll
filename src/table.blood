@@ -1,6 +1,7 @@
 namespace atoll
 
-copy struct Space {
+@derive(Copy)
+struct Space {
     free: u64 = 0,
     used: u64 = 0,
     bad: u64 = 0,

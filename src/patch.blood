@@ -13,7 +13,7 @@ struct Changes {
 }
 
 fn replace_bytes(mut changes: Changes, at: u64, data: std.bytes.Bytes) {
-    changes.patches.push(Patch { start: at, size: data.len(), literal: data })
+    changes.patches.push(Patch { start: at, size: data.len(), literal: data.clone() })
 }
 
 fn patch_runs(mut changes: Changes, d: Layout, chain: Chain, length: u64) {
@@ -48,7 +48,7 @@ fn order_patches(changes: Changes, length: u64, payload: u64) -> Vec<u64> fails 
         if p.literal.len() > p.size || (p.count > 0 && p.literal.len() > 0) {
             fail Invalid { why: "invalid literal extent" }
         }
-        if indexes.contains_key(p.start) { fail Invalid { why: "duplicate edit offset" } }
+        if indexes.contains(p.start) { fail Invalid { why: "duplicate edit offset" } }
         offsets.push(p.start)
         indexes.insert(p.start, i)
     }
@@ -79,5 +79,5 @@ fn write_copy(image: std.os.Fd, length: u64, src: std.os.Fd, payload: u64, chang
         position = patch.start + patch.size
     }
     transfer(image, dst, position, length - position)?
-    std.sys.Fs.sync(dst)?
+    std.sys.Fs.sync(dst, .Stable)?
 }

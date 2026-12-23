@@ -25,7 +25,7 @@ fn renamed_record(raw: [u8], slot: u64, name: ShortName) -> std.bytes.Bytes fail
     let record = std.bytes.Bytes.new()
     record.push_bytes(raw[slot * 32..slot * 32 + 32])
     stamp(mut record, 0, name.field)
-    record.set(12, (record.get(12) & 231u8) | name.casing)
+    record.set(12, (record.byte(12) & 231u8) | name.casing)
     named_sequence(name, record)?
 }
 
@@ -50,7 +50,7 @@ fn relocate(fd: std.os.Fd, d: Layout, fat: std.bytes.Bytes, book: Catalog, job: 
             replace_bytes(mut changes, at, link)
         }
     }
-    let table = fat
+    let table = fat.clone()
     insert_records(mut folder, d, mut table, book.dir_budget, sequence.view_of())?
     patch_folder(mut changes, d, folder)
     patch_tables(mut changes, d, table)
