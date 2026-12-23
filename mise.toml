@@ -2,70 +2,30 @@
 run = "blood check"
 
 [tasks.lint]
-run = "blood lint"
+run = "blood lint $(git ls-files '*.blood')"
 
 [tasks.test]
 run = "blood test"
 
 [tasks.build]
+description = "Build the program into build/atoll"
 run = ["mkdir -p build", "blood build -o build/atoll"]
 
-[tasks.interop]
-depends = ["build"]
-run = "python3 tools/interop.py"
+[tasks.embed]
+description = "Copy the viewer into the program after a change in viewer/"
+run = "viewer/embed.sh"
 
-[tasks.formats]
+[tasks.web]
+description = "Build the live viewer into build/web"
 depends = ["build"]
-run = "python3 tools/formats.py"
+run = "viewer/build.sh"
 
-[tasks.edits]
-depends = ["build"]
-run = "python3 tools/edits.py"
+[tasks.page]
+description = "Try the offline and the live viewer in headless Chromium"
+depends = ["web"]
+run = "node tests/page/page.mjs"
 
-[tasks.names]
+[tasks.oracle]
+description = "Compare with dosfstools and mtools, and compile the C header"
 depends = ["build"]
-run = "python3 tools/names.py"
-
-[tasks.metadata]
-depends = ["build"]
-run = "python3 tools/metadata.py"
-
-[tasks.maps]
-depends = ["build"]
-run = "python3 tools/maps.py"
-
-[tasks.deploy]
-depends = ["build"]
-run = "python3 tools/deploy.py"
-
-[tasks.wide-edits]
-depends = ["build"]
-run = "python3 tools/wide_edits.py"
-
-[tasks.wide]
-depends = ["build"]
-run = "python3 tools/wide.py"
-
-[tasks.firmware]
-depends = ["build"]
-run = "python3 tools/firmware.py"
-
-[tasks.repack]
-depends = ["build"]
-run = "python3 tools/repack.py"
-
-[tasks.recovery]
-depends = ["build"]
-run = "python3 tools/recovery.py"
-
-[tasks.containers]
-depends = ["build"]
-run = "python3 tools/containers.py"
-
-[tasks.snapshots]
-depends = ["build"]
-run = "python3 tools/snapshots.py"
-
-[tasks.atlas]
-depends = ["build"]
-run = "node tools/atlas.mjs"
+run = ["python3 tests/oracle/fat.py", "python3 tests/oracle/firmware.py"]

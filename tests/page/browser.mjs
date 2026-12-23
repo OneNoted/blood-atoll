@@ -1,12 +1,10 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
-import { pathToFileURL } from "node:url"
-
 export async function inspectBrowser(profile, exercise) {
   const browser = spawn(process.env.CHROMIUM || "chromium", [
-    "--headless", "--disable-extensions", "--no-first-run", "--disable-background-networking", "--disable-sync",
-    "--disable-gpu", "--host-resolver-rules=MAP * ~NOTFOUND", "--remote-debugging-pipe",
+    "--headless=new", "--disable-extensions", "--no-first-run", "--disable-background-networking", "--disable-sync",
+    "--disable-gpu", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--remote-debugging-pipe",
     "--user-data-dir=" + profile, "about:blank"
   ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] })
   await once(browser, "spawn")
@@ -48,29 +46,33 @@ export async function inspectBrowser(profile, exercise) {
   }
 
   async function evaluate(expression) {
-    const reply = await call("Runtime.evaluate", { expression, returnByValue: true })
+    const reply = await call("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })
     assert.equal(reply.exceptionDetails, undefined, reply.exceptionDetails?.exception?.description)
     return reply.result.value
   }
 
-  async function open(path, width = 1280, height = 900) {
-    const url = pathToFileURL(path).href
+  async function until(expression) {
+    for (let i = 0; i < 200; ++i) {
+      if (await evaluate(expression)) return
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    throw new Error("Never true: " + expression)
+  }
+
+  async function open(url, width = 1280, height = 900) {
     await call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false })
     const response = await call("Page.navigate", { url })
     assert.equal(response.errorText, undefined)
-    for (let i = 0; i < 100; ++i) {
-      if (await evaluate("location.href === " + JSON.stringify(url) + " && document.readyState === 'complete'")) return
-    }
-    throw new Error("Page did not load")
+    await until("location.href === " + JSON.stringify(url) + " && document.readyState === 'complete'")
   }
 
   try {
     const target = await call("Target.createTarget", { url: "about:blank" })
     sessionId = (await call("Target.attachToTarget", { targetId: target.targetId, flatten: true })).sessionId
-    for (const domain of ["Page", "Network", "Runtime"]) await call(domain + ".enable")
-    await exercise({ evaluate, open, call })
+    for (const domain of ["Page", "Network", "Runtime", "DOM"]) await call(domain + ".enable")
+    await exercise({ evaluate, open, until, call })
     assert.deepEqual(errors, [])
-    assert(requests.length > 0 && requests.every(url => url.startsWith("file:///")))
+    assert(requests.length > 0 && requests.every(url => url.startsWith("file:///") || url.startsWith("http://127.0.0.1:")))
   } finally {
     for (const pending of inflight.values()) clearTimeout(pending.timer)
     if (browser.exitCode === null) {
