@@ -46,8 +46,8 @@ pub struct Geometry {
     pub backup: Option<u64>
 }
 
-pub const RECORD: u64 = 32
-pub const BOOT: u64 = 512
+priv const RECORD: u64 = 32
+priv const BOOT: u64 = 512
 
 priv const FAT16_CLUSTERS: u64 = 4085
 priv const FAT32_CLUSTERS: u64 = 65_525
@@ -140,9 +140,9 @@ impl std.Show for BootError {
     }
 }
 
-fn u16_at(bytes: [u8], at: u64) -> u64 { std.bytes.load_u16_le(bytes, at).to_u64() }
+priv fn u16_at(bytes: [u8], at: u64) -> u64 { std.bytes.load_u16_le(bytes, at).to_u64() }
 
-fn u32_at(bytes: [u8], at: u64) -> u64 { std.bytes.load_u32_le(bytes, at).to_u64() }
+priv fn u32_at(bytes: [u8], at: u64) -> u64 { std.bytes.load_u32_le(bytes, at).to_u64() }
 
 pub fn Geometry.read(boot: [u8]) -> Geometry fails { BootError } {
     if boot.len() < BOOT { fail .Short }

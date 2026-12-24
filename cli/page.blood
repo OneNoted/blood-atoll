@@ -6,7 +6,7 @@ pub fn save_page(opened: Opened, contents: Included, out: str) needs { std.sys.F
     say("$out: ${page.len()} bytes")?
 }
 
-pub fn page_of(json: str) -> str {
+priv fn page_of(json: str) -> str {
     let page = ""
     for part in FRAME.split("@@") {
         match part {

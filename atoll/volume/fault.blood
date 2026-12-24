@@ -51,7 +51,7 @@ pub enum Fault {
 
 pub const MOST_FAULTS: u64 = 1000
 
-pub fn note(mut faults: Vec<Fault>, move fault: Fault) {
+priv fn note(mut faults: Vec<Fault>, move fault: Fault) {
     if faults.len() < MOST_FAULTS { faults.push(fault) } else if faults.len() == MOST_FAULTS { faults.push(.More) }
 }
 

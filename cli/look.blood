@@ -154,7 +154,7 @@ pub fn show_map(volume: atoll.Volume, first: u64, count: Option<u64>) needs { st
     table.show()?
 }
 
-pub fn holding_text(volume: atoll.Volume, holding: atoll.Holding) -> (str, str) {
+priv fn holding_text(volume: atoll.Volume, holding: atoll.Holding) -> (str, str) {
     match holding {
         .Reserved => ("reserved", "-"),
         .Table(side) => ("fat${side.number()}", "-"),

@@ -21,7 +21,7 @@ priv fn show_plan(g: atoll.Geometry) needs { std.sys.Stdio } fails { Fault } {
     regions(g).show()?
 }
 
-struct Job {
+priv struct Job {
     placement: atoll.Placement
     contents: Vec<Vec<u8>>
 }

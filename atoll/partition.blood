@@ -87,6 +87,6 @@ pub fn Partition.is_fat(partition: Partition) -> bool {
     match partition.kind & 0xef { 0 | 0x01 | 0x04 | 0x06 | 0x0b | 0x0c | 0x0e => true, _ => false }
 }
 
-pub fn Partition.is_readable(partition: Partition, image: [u8]) -> bool {
+priv fn Partition.is_readable(partition: Partition, image: [u8]) -> bool {
     (try Geometry.read(image[partition.start..partition.end()])).is_ok()
 }

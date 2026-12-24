@@ -46,7 +46,7 @@ pub struct Listing {
     pub faults: Vec<(u64, RecordFault)> = []
 }
 
-pub const DELETED: u8 = 0xe5
+priv const DELETED: u8 = 0xe5
 
 pub fn Listing.read(bytes: [u8], width: Width, start: u64) -> Listing {
     let listing = Listing {}
@@ -102,20 +102,20 @@ priv fn Listing.read_record(mut listing: Listing, parts: [u8], raw: [u8], slot: 
     listing.records.push(record)
 }
 
-pub fn cluster_in(raw: [u8], width: Width) -> Option<Cluster> {
+priv fn cluster_in(raw: [u8], width: Width) -> Option<Cluster> {
     let high = if width == .Fat32 { u16_at(raw, 20) & 0xfff } else { 0 }
     let id = high << 16 | u16_at(raw, 26)
     if id == 0 { .None } else { .Some(Cluster { id }) }
 }
 
-pub fn put_cluster(mut raw: Vec<u8>, at: u64, cluster: Option<Cluster>, width: Width) {
+priv fn put_cluster(mut raw: Vec<u8>, at: u64, cluster: Option<Cluster>, width: Width) {
     let id = if cluster is .Some(first) { first.id } else { 0 }
     raw.put_u16_le(at + 26, (id & 0xffff).to_u16())
     if width != .Fat32 { return }
     raw.put_u16_le(at + 20, (u16_at(raw, at + 20) & 0xf000 | id >> 16).to_u16())
 }
 
-pub fn put_stamp(mut raw: Vec<u8>, at: u64, stamp: Stamp) {
+priv fn put_stamp(mut raw: Vec<u8>, at: u64, stamp: Stamp) {
     raw[at + 13] = stamp.centiseconds
     raw.put_u16_le(at + 14, stamp.clock)
     raw.put_u16_le(at + 16, stamp.date)
@@ -141,14 +141,14 @@ pub fn NewRecord.push(record: NewRecord, width: Width, mut out: Vec<u8>) {
     out.put_u32_le(at + 28, record.size.to_u32())
 }
 
-pub fn push_record(mut out: Vec<u8>, field: [u8; 11], casing: u8, attributes: u8) {
+priv fn push_record(mut out: Vec<u8>, field: [u8; 11], casing: u8, attributes: u8) {
     out.push_bytes(field)
     out.push(attributes)
     out.push(casing)
     out.resize_u8(out.len() + 19, 0)
 }
 
-pub fn push_links(mut out: Vec<u8>, own: Cluster, parent: Option<Cluster>, stamp: Stamp, width: Width) {
+priv fn push_links(mut out: Vec<u8>, own: Cluster, parent: Option<Cluster>, stamp: Stamp, width: Width) {
     for (field, target) in [(b".          ", Option.Some(own)), (b"..         ", parent)] {
         push_record(mut out, field, 0, 16)
         let at = out.len() - RECORD
@@ -157,7 +157,7 @@ pub fn push_links(mut out: Vec<u8>, own: Cluster, parent: Option<Cluster>, stamp
     }
 }
 
-pub fn links_agree(bytes: [u8], own: Cluster, parent: Option<Cluster>, width: Width) -> bool {
+priv fn links_agree(bytes: [u8], own: Cluster, parent: Option<Cluster>, width: Width) -> bool {
     if bytes.len() < 2 * RECORD { return false }
     let dot = bytes[..RECORD]
     let up = bytes[RECORD..2 * RECORD]

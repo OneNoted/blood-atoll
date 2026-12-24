@@ -59,11 +59,11 @@ pub fn repair(disk: Disk, what: atoll.Repair, out: OutImage) needs { std.sys.Fs,
 }
 
 priv fn Disk.base(disk: Disk, image: [u8]) -> u64 fails { Fault } {
-    match (try atoll.locate(image, disk.partition)) {
-        .Ok(partition) => partition.start,
-        .Err(.Boot(_)) => 0,
-        .Err(cause) => fail .Volume { path: disk.image.clone(), cause: cause.clone() },
+    let place = atoll.locate(image, disk.partition) catch {
+        atoll.Error.Boot(_) => return 0,
+        cause => fail .Volume { path: disk.image.clone(), cause },
     }
+    place.start
 }
 
 pub fn show_audit(disk: Disk) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {

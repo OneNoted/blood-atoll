@@ -68,7 +68,7 @@ pub enum Edit {
 @derive(std.Json)
 pub struct Outcome { pub changed: u64 = 0, pub error: Option<str> = .None }
 
-priv fn refused(message: str) -> Outcome { Outcome { error: .Some(message.clone()) } }
+priv fn refused(move message: str) -> Outcome { Outcome { error: .Some(message) } }
 
 pub fn edit(mut image: [u8], partition: u32, request: [u8], content: [u8]) -> Outcome {
     let asked: Edit = std.json.decode_bytes(request) catch { std.json.Bad { .. } => return refused("this is not an edit") }

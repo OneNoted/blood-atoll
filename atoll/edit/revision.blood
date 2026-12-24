@@ -17,12 +17,13 @@ pub fn Volume.require_but(volume: Volume, accepts: Fault -> bool) fails { Error 
         problems += 1
         if worst.is_none() { worst = .Some(fault.clone()) }
     }
-    if worst is .Some(first) { fail .Damaged { problems, first: first.clone() } }
+    let .Some(first) = worst else { return }
+    fail .Damaged { problems, first }
 }
 
 pub fn Volume.entry(volume: Volume, path: str) -> u64 fails { Error } { volume.find(path) ?? fail .Missing(path.clone()) }
 
-pub fn is_full_path(path: str) -> bool { path.starts_with("/") && !path.ends_with("/") && !path.contains("//") }
+priv fn is_full_path(path: str) -> bool { path.starts_with("/") && !path.ends_with("/") && !path.contains("//") }
 
 pub fn Volume.place(volume: Volume, path: str) -> Place fails { Error } {
     if !is_full_path(path) { fail .Path(path.clone()) }

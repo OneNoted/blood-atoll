@@ -58,7 +58,7 @@ pub fn Volume.record_offset(volume: Volume, index: u64) -> u64 {
     volume.slot_offset(entry.parent, entry.record.slot)
 }
 
-pub fn Volume.slot_offset(volume: Volume, folder: Option<u64>, slot: u64) -> u64 {
+priv fn Volume.slot_offset(volume: Volume, folder: Option<u64>, slot: u64) -> u64 {
     let g = volume.geometry
     volume.contents.chain_of(folder).offset(g, slot * RECORD) ?? g.root_sector() * g.sector_bytes + slot * RECORD
 }

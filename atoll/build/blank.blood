@@ -68,7 +68,7 @@ pub fn Blank.frame(blank: Blank, table: Table) -> Draft {
     draft
 }
 
-pub fn summary_sector(table: Table) -> Vec<u8> {
+priv fn summary_sector(table: Table) -> Vec<u8> {
     let sector = Vec.zeroed_u8(table.geometry.sector_bytes)
     let _ = std.slice.copy_from(mut sector[..4], b"RRaA")
     let _ = std.slice.copy_from(mut sector[484..488], b"rrAa")

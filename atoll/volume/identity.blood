@@ -11,7 +11,7 @@ pub struct Identity {
 }
 
 priv const HAS_SERIAL: u8 = 0x28
-pub const HAS_LABEL: u8 = 0x29
+priv const HAS_LABEL: u8 = 0x29
 
 pub fn Width.identity_at(width: Width) -> u64 { if width == .Fat32 { 66 } else { 38 } }
 
