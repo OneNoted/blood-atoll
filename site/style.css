@@ -54,7 +54,7 @@ h1 { font-size: clamp(2.5rem, 1rem + 2.6vw, 4rem); line-height: 1; font-weight: 
 .stage { grid-area: 1 / 2; width: var(--d); height: var(--d); position: relative }
 .stage > * { position: absolute; inset: 0; width: 100%; height: 100% }
 .stage canvas { cursor: crosshair; border-radius: 50%; touch-action: manipulation }
-.live .stage img { visibility: hidden }
+.live .stage img, body:not(.live) .desk .buttons, body:not(.live) #scratch { visibility: hidden }
 .hub {
   inset: 50% auto auto 50% !important; transform: translate(-50%, -50%); width: 25% !important; height: auto !important;
   display: grid; text-align: center; color: #fff; line-height: 1.15; pointer-events: none; font-size: .95rem; overflow-wrap: anywhere
@@ -91,6 +91,7 @@ h1 { font-size: clamp(2.5rem, 1rem + 2.6vw, 4rem); line-height: 1; font-weight: 
 .preview img { max-width: 100%; max-height: 15rem; object-fit: contain; image-rendering: pixelated; background: var(--deep) }
 .preview audio { width: 100% }
 .preview pre { font: .78rem/1.5 var(--mono); background: var(--foam); padding: .7rem .8rem; width: 100%; overflow: auto; tab-size: 4 }
+.preview .prose { white-space: pre-wrap; overflow-wrap: anywhere }
 details { margin-bottom: .7rem }
 summary { cursor: pointer }
 #pieces { list-style: decimal inside; columns: 2; font-feature-settings: "tnum"; max-height: 9rem; overflow: auto }

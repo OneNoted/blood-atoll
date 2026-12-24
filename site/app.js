@@ -6,6 +6,9 @@ import { Tree, sizeOf } from "./tree.js"
 const $ = id => document.getElementById(id)
 const MOST_KEPT = 128 << 20
 const MOST_TRIAL = 64 << 20
+const EXAMPLE = "reef.img"
+const SPARE_BOOT = 6 * 512
+const WHOLE = 0
 const LOOKS_LIKE_A_DISK = /\.(img|ima|image|vfd|flp|dsk|bin|raw|iso|dd|hdd)$/i
 
 const atoll = await loadAtoll("atoll.wasm")
@@ -23,17 +26,17 @@ const plural = (n, one) => n.toLocaleString("en-US") + " " + (n === 1 ? one : on
 function say(text, isBad = false) {
   $("said").textContent = text
   $("said").classList.toggle("bad", isBad)
+  if (isBad) $("said").scrollIntoView({ block: "nearest" })
 }
 
 function show(image, name, { partition = anyPartition, select, isFresh = true } = {}) {
-  const survey = atoll.survey(image, partition)
+  let survey = atoll.survey(image, partition)
   const usable = survey.partitions.filter(slot => slot.width)
-  if (!survey.volume && usable.length && partition === anyPartition) {
-    return show(image, name, { partition: usable[0].slot, select, isFresh })
+  for (const { slot } of partition === anyPartition ? usable : []) {
+    if (!survey.volume) survey = atoll.survey(image, slot)
   }
   if (!survey.volume) throw new Error(survey.error)
   const { volume } = survey
-  if (isFresh) past = []
   disk = { image, name, partition: survey.slot || anyPartition, start: survey.start, volume, chosen: null }
   document.body.classList.add("live")
   $("label").textContent = volume.label || name
@@ -65,12 +68,12 @@ function showHealth() {
   }))
   $("problems").hidden = !listed.length
   $("tool").classList.toggle("damaged", bad.length > 0)
-  $("scratch").hidden = bad.length > 0 || disk.volume.copies < 2
+  $("scratch").hidden = bad.length > 0 || disk.name !== EXAMPLE
   $("repairs").replaceChildren(...(bad.length ? repairs(bad.length) : []))
 }
 
 function repairs(before) {
-  if (disk.image.length > MOST_TRIAL) return []
+  if (disk.image.length > MOST_TRIAL) return [line("span", "This page repairs images up to 64 MB. For larger ones there is atoll repair on the command line.")]
   const ways = [
     ["Restore from the second table", { edit: "repair_table", trusted: 2 }],
     ["Restore from the first table", { edit: "repair_table", trusted: 1 }],
@@ -170,16 +173,29 @@ function save(blob, name) {
 }
 
 function keep() {
-  past.push({ image: disk.image, select: disk.chosen?.path })
-  while (past.length > 1 && past.reduce((sum, { image }) => sum + image.length, 0) > MOST_KEPT) past.shift()
+  const { image, name, partition, chosen } = disk
+  past = [...past, { image, name, partition, select: chosen?.path }]
+  while (past.length > 1 && past.reduce((sum, { image }) => sum + image.length, 0) > MOST_KEPT) past = past.slice(1)
+}
+
+function load(image, name) {
+  const before = past
+  if (past.length) keep()
+  try {
+    show(image, name)
+  } catch (error) {
+    past = before
+    throw error
+  }
 }
 
 function apply(changes, content, done, select = disk.chosen?.path, about = "") {
-  const image = disk.image.slice()
+  let image
   try {
+    image = disk.image.slice()
     for (const change of changes) atoll.edit(image, change, content, disk.partition)
-  } catch (error) {
-    say(about + error.message, true)
+  } catch ({ message }) {
+    say(message.includes(about) ? message : about + ": " + message, true)
     return false
   }
   keep()
@@ -208,29 +224,45 @@ async function add(files) {
   let added = 0
   for (const file of files) {
     const path = folder + "/" + file.name
-    const content = new Uint8Array(await file.arrayBuffer())
+    const content = await bytesOf(file)
+    if (!content) return say(file.name + " cannot be read. Folders do not work here, only files.", true)
     const changes = [{ edit: "put", path, replace: false }, ...datedLike(file, path)]
-    if (!apply(changes, content, "", path, file.name + ": ")) break
+    if (!apply(changes, content, "", path, file.name)) break
     added++
   }
   if (added === files.length) say(`Added ${added === 1 ? files[0].name : plural(added, "file")} to ${folder || "the disk"}`)
 }
 
+const bytesOf = file => file.arrayBuffer().then(buffer => new Uint8Array(buffer), () => null)
+
 async function open(file) {
   say("Reading " + file.name)
+  const image = await bytesOf(file) ?? new Uint8Array()
   try {
-    show(new Uint8Array(await file.arrayBuffer()), file.name)
+    load(image, file.name)
     say("Opened " + file.name)
   } catch (error) {
-    if (!disk || LOOKS_LIKE_A_DISK.test(file.name)) return say(`${file.name}: ${error.message}`, true)
-    await add([file])
+    if (isRescued(image)) {
+      load(image, file.name)
+      say("The boot sector was lost. This is the disk with its spare copy in place.")
+    } else if (!disk || LOOKS_LIKE_A_DISK.test(file.name)) say(`${file.name}: ${error.message}`, true)
+    else await add([file])
+  }
+}
+
+function isRescued(image) {
+  try {
+    atoll.edit(image, { edit: "repair_boot", trusted: SPARE_BOOT }, undefined, WHOLE)
+    return true
+  } catch {
+    return false
   }
 }
 
 async function example() {
   const packed = await fetch("reef.img.gz")
   const image = await new Response(packed.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()
-  show(new Uint8Array(image), "reef.img", { select: "/Charts/Whole atoll.bmp" })
+  show(new Uint8Array(image), EXAMPLE, { select: "/Charts/Whole atoll.bmp" })
 }
 
 function scratch() {
@@ -274,12 +306,22 @@ $("add").onchange = async event => {
   await add([...event.target.files])
   event.target.value = ""
 }
-$("partition").onchange = event => show(disk.image, disk.name, { partition: Number(event.target.value) })
+$("partition").onchange = event => {
+  const { value } = event.target
+  try {
+    show(disk.image, disk.name, { partition: Number(value) })
+  } catch (error) {
+    event.target.value = disk.partition
+    say(`Partition ${value}: ${error.message}`, true)
+  }
+}
 $("scratch").onclick = scratch
 $("undo").onclick = () => {
-  const { image, select } = past.pop()
-  show(image, disk.name, { partition: disk.partition, select, isFresh: false })
-  say("Undone")
+  const { image, name, partition, select } = past.at(-1)
+  const isSame = name === disk.name
+  past = past.slice(0, -1)
+  show(image, name, { partition, select, isFresh: !isSame })
+  say(isSame ? "Undone" : "Back to " + name)
 }
 $("remove").onclick = () => {
   const { path } = disk.chosen
@@ -287,15 +329,18 @@ $("remove").onclick = () => {
 }
 $("save-file").onclick = () => save(new Blob(contentOf(disk.chosen)), disk.chosen.path.split("/").at(-1))
 $("save").onclick = () => save(new Blob([disk.image]), disk.name)
-$("new").onclick = () => $("blank").showModal()
+$("new").onclick = () => {
+  $("blank").returnValue = ""
+  $("blank").showModal()
+}
 $("blank").onclose = () => {
   if ($("blank").returnValue !== "make") return
   const label = $("blank-label").value.trim()
   try {
-    show(atoll.format($("blank-size").value, label), (label || "disk").toLowerCase() + ".img")
+    load(atoll.format($("blank-size").value, label), (label || "disk").toLowerCase() + ".img")
     say("An empty disk. Drop files on it.")
   } catch (error) {
-    say(error.message, true)
+    say(`"${label}" is no label: ${error.message}`, true)
   }
 }
 $("explore").onclick = event => {
@@ -324,4 +369,4 @@ addEventListener("drop", async event => {
   else if (files.length) await add(files)
 })
 
-if (!disk) await example()
+if (!disk) await example().catch(error => say("The example disk did not load: " + error.message, true))

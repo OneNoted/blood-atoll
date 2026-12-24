@@ -70,7 +70,7 @@
         <h2 id="health">No damage in 21 files and 5 folders</h2>
         <ul id="problems" tabindex="0" aria-label="Problems" hidden></ul>
         <p class="buttons" id="repairs"></p>
-        <p class="buttons"><button id="scratch">Scratch it and see</button><button id="undo" hidden>Undo</button></p>
+        <p class="buttons"><button id="scratch">Scratch it, then repair it</button><button id="undo" hidden>Undo</button></p>
       </div>
     </div>
     <div class="stage">
@@ -177,12 +177,12 @@ file_byte  image_byte  sector  clusters  bytes
     81408      252416     493        40  20480
    101888      289792     566        35  17920
    119808      325120     635        20   9882
-<b>$ atoll put reef.img /Notes/today.txt README.md new.img</b>
-new.img: a copy with 17920 bytes rewritten
+<b>$ atoll put reef.img /Notes/Chart.bmp chart.bmp new.img</b>
+new.img: a copy with 140288 bytes rewritten
 <b>$ atoll compare reef.img new.img</b>
-/Notes/today.txt: only in the second image
+/Notes/Chart.bmp: only in the second image
 <b>$ atoll check new.img</b>
-sound: 22 files, 5 folders, 613811 bytes</pre>
+sound: 22 files, 5 folders, 736295 bytes</pre>
       </div>
     </div>
   </section>

@@ -116,9 +116,25 @@ async function editLive(browser, url) {
   await evaluate(press("new"))
   await evaluate('document.getElementById("blank-label").value = "Card"; document.querySelector("#blank button").click()')
   await until(text("label") + ' === "CARD"')
+  assert.equal(await evaluate('document.getElementById("scratch").hidden'), true)
+  await evaluate(press("new"))
+  await evaluate('document.getElementById("blank-label").value = "Second"')
+  for (const type of ["keyDown", "keyUp"]) await browser.call("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
+  await until('!document.getElementById("blank").open')
+  assert.equal(await evaluate(text("label")), "CARD")
+  await evaluate(press("undo"))
+  assert.equal(await evaluate(text("health")), "No damage in 22 files and 5 folders")
   await choose(browser, path("disk.img"), "#open")
   await until(text("label") + ' === "BUOY 07"')
   assert.equal(await evaluate('document.getElementById("partitions").hidden'), false)
+  await choose(browser, path("short.img"), "#open")
+  await until(text("said") + ' === "Opened short.img"')
+  await evaluate('document.getElementById("partition").value = "1"; document.getElementById("partition").dispatchEvent(new Event("change"))')
+  assert.match(await evaluate(text("said")), /^Partition 1: .* are here$/)
+  assert.equal(await evaluate('document.getElementById("partition").value'), "2")
+  await choose(browser, path("headless.img"), "#open")
+  await until(text("label") + ' === "SPARE"')
+  assert.match(await evaluate(text("said")), /boot sector was lost/)
   await choose(browser, path("noise.img"), "#open")
   await until(text("said") + '.startsWith("noise.img: ")')
   for (const width of [360, 768]) {
@@ -126,7 +142,7 @@ async function editLive(browser, url) {
     await until('document.body.classList.contains("live")')
     assert(await evaluate('document.documentElement.scrollWidth <= innerWidth'), "scrolls sideways at " + width)
   }
-  console.log("Landing page: example, damage and repair, adding, removing, undo, keyboard, new disk, partitions and noise")
+  console.log("Landing page: example, damage and repair, adding, removing, undo, keyboard, new disk, partitions, a lost boot sector and noise")
 }
 
 function writeImages() {
@@ -142,6 +158,10 @@ function writeImages() {
     disk.writeUInt32LE(2880, at + 12)
   }
   writeFileSync(path("disk.img"), disk)
+  disk.writeUInt32LE(2000, 446 + 12)
+  writeFileSync(path("short.img"), disk)
+  atoll("format", "fat32:34", path("card.img"), "--label", "SPARE")
+  writeFileSync(path("headless.img"), readFileSync(path("card.img")).fill(0, 0, 512))
   writeFileSync(path("noise.img"), Buffer.from(Array.from({ length: 4096 }, (_, i) => i * i * 31 & 255)))
 }
 

@@ -42,8 +42,9 @@ function addressOf(blob) {
   return address = URL.createObjectURL(blob)
 }
 
-function block(text, name) {
+function block(text, name, isProse = false) {
   const block = document.createElement("pre")
+  block.classList.toggle("prose", isProse)
   block.textContent = text
   block.tabIndex = 0
   block.setAttribute("aria-label", "Start of " + name)
@@ -67,5 +68,5 @@ export function previewOf(blob, head, name, isWhole) {
     return sound
   }
   const text = textOf(head.subarray(0, MOST_TEXT))
-  return block(text ?? hexOf(head.subarray(0, 512)), name)
+  return text === null ? block(hexOf(head.subarray(0, 512)), name) : block(text, name, true)
 }
