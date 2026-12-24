@@ -174,12 +174,12 @@ function keep() {
   while (past.length > 1 && past.reduce((sum, { image }) => sum + image.length, 0) > MOST_KEPT) past.shift()
 }
 
-function apply(changes, content, done, select = disk.chosen?.path) {
+function apply(changes, content, done, select = disk.chosen?.path, about = "") {
   const image = disk.image.slice()
   try {
     for (const change of changes) atoll.edit(image, change, content, disk.partition)
   } catch (error) {
-    say(error.message, true)
+    say(about + error.message, true)
     return false
   }
   keep()
@@ -210,7 +210,7 @@ async function add(files) {
     const path = folder + "/" + file.name
     const content = new Uint8Array(await file.arrayBuffer())
     const changes = [{ edit: "put", path, replace: false }, ...datedLike(file, path)]
-    if (!apply(changes, content, "", path)) break
+    if (!apply(changes, content, "", path, file.name + ": ")) break
     added++
   }
   if (added === files.length) say(`Added ${added === 1 ? files[0].name : plural(added, "file")} to ${folder || "the disk"}`)

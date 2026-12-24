@@ -36,7 +36,7 @@ button:hover, .button:hover { background: var(--deep); color: #fff }
 .button input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none }
 .buttons { display: flex; flex-wrap: wrap; gap: .5rem }
 
-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem 2rem; padding: 1rem var(--gutter) .6rem }
+header { display: flex; align-items: center; justify-content: space-between; gap: 1rem 2rem; padding: 1rem var(--gutter) .6rem; max-width: 105rem; margin: auto }
 :root { --gutter: clamp(1rem, 2.6vw, 2.5rem) }
 .brand { display: flex; align-items: center; gap: .55rem; font-size: 1.5rem; font-weight: 600; text-decoration: none }
 nav { display: flex; flex-wrap: wrap; gap: .3rem 1.6rem }

@@ -12,6 +12,11 @@ const still = matchMedia("(prefers-reduced-motion: reduce)")
 
 export const colorOf = entry => entry.kind === "dir" ? KINDS.dir : REEF[entry.first % REEF.length]
 
+function pitchFor(count) {
+  const both = 1 + HUB
+  return (Math.sqrt(both * both + 4 * count * (1 - HUB * HUB) / Math.PI) - both) * Math.PI / (2 * count)
+}
+
 export class Disc extends EventTarget {
   constructor(canvas) {
     super()
@@ -106,8 +111,7 @@ export class Disc extends EventTarget {
     this.ratio = ratio
     this.middle = size / 2
     this.outer = size / 2 - 3
-    const area = Math.PI * this.outer ** 2 * (1 - HUB ** 2)
-    this.pitch = Math.sqrt(area / this.count)
+    this.pitch = Math.min(this.outer / 8, this.outer * pitchFor(this.count))
     this.start = this.outer - this.pitch / 2
     this.drawBase()
     this.draw()
