@@ -5,7 +5,7 @@
 - **The image you open is never written to.** A command that changes something writes a complete new image, named last. Leave that name out, and `format`, `build`, `repack` and every changing command only say what they would do.
 - **No file is ever overwritten.** If the output exists, the command stops.
 - **Paths** start at the root of the volume, with or without the first slash: `/Charts/Whole atoll.bmp`. Upper and lower case are the same. The short DOS names work as well, also in the middle of a path: `/CHARTS~1/WHOLEA~1.BMP`.
-- **Partitions** are found by themselves if only one holds a FAT volume. Otherwise choose one with `-p N`, see `atoll volumes`.
+- **Partitions** are found by themselves if only one holds a FAT volume. Otherwise choose one with `-p N`, see `atoll volumes`. `compare` uses the same number for the other image if that one holds several, too.
 - **Tables** are aligned on a terminal and separated by tabs in a pipe.
 - **Exit status**: 0 is fine, 1 means that `check`, `audit`, `compare` or `verify` found something, 2 that the request makes no sense for this image, 3 that a file could not be read or written.
 
@@ -64,12 +64,13 @@ first  last  sectors  kind  file_byte  bytes  path
 | `label IMAGE [OUT]` | `--label NAME`, `--clear` or `--id 0123ABCD` |
 
 ```console
-$ atoll put reef.img /README.TXT README.md --replace new.img
+$ echo 'Back in May.' > readme.txt
+$ atoll put reef.img /README.TXT readme.txt --replace new.img
 atoll: reef.img: /README.TXT is read-only
 $ atoll set reef.img /README.TXT open.img --attr=-R
 open.img: a copy with 32 bytes rewritten
-$ atoll put open.img /README.TXT README.md --replace new.img
-new.img: a copy with 17920 bytes rewritten
+$ atoll put open.img /README.TXT readme.txt --replace new.img
+new.img: a copy with 7680 bytes rewritten
 ```
 
 New files go into one free stretch if there is one that is long enough, and into several if not. They are dated 1 January 1980, so that the same steps always give the same bytes; `set --at` changes that. FAT stores the time of a change in steps of two seconds and only the day of the last access.

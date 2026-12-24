@@ -6,6 +6,8 @@ Atoll now builds with Blood itself.
 
 - A [web page](https://onenoted.github.io/blood-atoll/) opens, edits, checks and repairs disk images and shows which clusters a file sits in. Nothing is uploaded.
 - Damaged volumes open. `check` names every problem instead of the first one, and `list`, `get`, `extents` and `view` work as far as a file can be followed.
+- If the boot sector of a FAT32 volume is lost, Atoll says where the spare one is. The web page opens such an image with the spare one in place.
+- A volume that was not unmounted, but is in order, can be changed. That mark is a note now, not damage.
 - Every command works on the partitions of a disk image with `--partition N`, and finds the volume by itself if there is only one. Changes go into a copy of the whole image.
 - `compare` lists all differences instead of the first one.
 - Without a name for the output, every changing command only says what it would do.

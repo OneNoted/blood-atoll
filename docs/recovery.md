@@ -14,7 +14,7 @@ damage: /station is cut off after cluster 2, where the table holds no cluster of
 3 problems in 3 files, 2 folders, 369 bytes
 ```
 
-Lines that start with `note` are harmless, such as a free count that another system did not update. `list`, `get` and `view` work on a damaged volume, too, as far as a file can be followed. That may be enough to save what you need.
+Lines that start with `note` are harmless: a free count that another system did not update, or a card that was pulled out without unmounting while everything on it is still in order. Such a volume can be changed like a sound one. `list`, `get` and `view` work on a damaged volume, too, as far as a file can be followed. That may be enough to save what you need.
 
 You can make this image yourself. It is the [buoy example](manifests.md) with one byte of the first table set to zero:
 
@@ -59,11 +59,16 @@ sound: 3 files, 2 folders, 369 bytes
 
 ## The boot sector is gone
 
-Only FAT32 keeps a second boot sector, usually in sector 6. `audit` looks for it even if the first one cannot be read, and prints the byte where it starts.
+A card whose first sector is lost looks empty, and most systems offer to format it. Only FAT32 keeps a second boot sector, usually in sector 6. If the first one cannot be read, every command says where the spare one is:
 
-```sh
-atoll repair card.img fixed.img --boot 3072
+```console
+$ atoll list card.img
+atoll: card.img: the boot sector cannot be used: no boot sector signature; there is a spare one, try atoll repair --boot 3072
+$ atoll repair card.img saved.img --boot 3072
+saved.img: a copy with 512 bytes rewritten
 ```
+
+The [web page](https://onenoted.github.io/blood-atoll/) puts the spare one in place by itself when you open such an image. `audit` lists all boot sectors it finds.
 
 `--boot 0` does the reverse and renews the spare from the first one. `--counts` counts the free clusters again and rewrites the FSInfo sector that holds the number.
 
