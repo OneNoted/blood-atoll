@@ -30,6 +30,13 @@ impl std.Show for RecordFault {
 
 pub fn Record.is_folder(record: Record) -> bool { record.attributes.contains(.Folder) }
 
+pub fn Record.keys(record: Record) -> (str, str) { (record.name.upper(), record.short.text().upper()) }
+
+pub fn Record.is_named(record: Record, key: str) -> bool {
+    let (long, short) = record.keys()
+    long == key || short == key
+}
+
 @derive(Copy)
 pub struct RootLabel { pub slot: u64, pub label: Label }
 

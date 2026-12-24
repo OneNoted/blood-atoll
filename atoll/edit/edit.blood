@@ -26,7 +26,7 @@ pub fn Volume.make_folder(volume: Volume, path: str) -> Draft fails { Error } {
     let chain = r.allocate(1)?
     let first = chain.runs[0].first
     let links: Vec<u8> = []
-    push_links(mut links, first, volume.link_to(place.folder), EPOCH, r.geometry.width)
+    push_links(mut links, first, volume.contents.link_to(place.folder), EPOCH, r.geometry.width)
     links.resize_u8(r.geometry.cluster_bytes(), 0)
     r.draft.fill(r.geometry, chain, links)
     let name = volume.free_name(place)?
@@ -112,7 +112,7 @@ pub fn Volume.move_entry(volume: Volume, path: str, to: str) -> Draft fails { Er
     if place.folder != entry.parent {
         r.save(move folder)
         folder = volume.folder(place.folder)
-        if entry.is_folder() { r.relink(volume, entry, volume.link_to(place.folder)) }
+        if entry.is_folder() { r.relink(volume, entry, volume.contents.link_to(place.folder)) }
     }
     r.insert(mut folder, to, records)?
     r.save(move folder)

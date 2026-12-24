@@ -1,0 +1,66 @@
+namespace atoll
+
+priv fn check_tables(volume: [u8], table: Table, mut faults: Vec<Fault>) {
+    let g = table.geometry
+    if g.mirrored {
+        let a = Table.read(volume, g, .First)
+        let b = Table.read(volume, g, .Second)
+        if differences(a.bytes, b.bytes) is .Some(found) { note(mut faults, .Tables { bytes: found.0, first: found.1 }) }
+    }
+    let reserved = g.width.reserved_from()
+    if table.entry(0) != reserved - 0xf0 + g.media.to_u64() { note(mut faults, .Media { boot: g.media, table: table.entry(0) }) }
+    let (closed, healthy): (u64, u64) = match g.width {
+        .Fat12 => (0, 0),
+        .Fat16 => (0x8000, 0x4000),
+        .Fat32 => (0x800_0000, 0x400_0000),
+    }
+    let start = table.entry(1)
+    if start & closed != closed { note(mut faults, .Unclosed) }
+    if start & healthy != healthy { note(mut faults, .DiskErrors) }
+    if start | closed | healthy < reserved + 8 { note(mut faults, .TableStart(start)) }
+    let count: u64 = 0
+    let first: Option<(Cluster, u64)> = .None
+    for id in FIRST_CLUSTER.id..g.clusters + FIRST_CLUSTER.id {
+        if table.link(Cluster { id }) is .Illegal(value) {
+            count += 1
+            if first.is_none() { first = .Some((Cluster { id }, value)) }
+        }
+    }
+    if first is .Some(found) { note(mut faults, .IllegalLinks { count, first: found.0, value: found.1 }) }
+}
+
+priv fn check_reserved(volume: [u8], g: Geometry, usage: Usage, mut faults: Vec<Fault>) {
+    if g.clusters < FAT32_CLUSTERS { note(mut faults, .FewClusters(g.clusters)) }
+    if g.backup is .Some(sector) && volume[sector * g.sector_bytes..][..BOOT] != volume[..BOOT] { note(mut faults, .BackupBoot(sector)) }
+    let .Some(sector) = g.info else { return }
+    let .Some(summary) = Summary.read(volume[sector * g.sector_bytes..]) else {
+        note(mut faults, .Summary(sector))
+        return
+    }
+    if summary.free is .Some(claimed) && claimed != usage.free { note(mut faults, .FreeCount { claimed, actual: usage.free }) }
+    if summary.next is .Some(next) && !g.holds(next) { note(mut faults, .NextFree(next.id)) }
+}
+
+pub fn differences(a: [u8], b: [u8]) -> Option<(u64, u64)> {
+    if a == b { return .None }
+    let count: u64 = 0
+    let first = std.bytes.common_prefix_len(a, b)
+    for i in first..std.num.min(a.len(), b.len()) { if a[i] != b[i] { count += 1 } }
+    .Some((count, first))
+}
+
+@derive(Copy, Eq)
+pub struct Summary { pub free: Option<u64>, pub next: Option<Cluster> }
+
+pub fn Summary.read(sector: [u8]) -> Option<Summary> {
+    let is_signed = sector.starts_with(b"RRaA") && sector[484..].starts_with(b"rrAa") && u32_at(sector, 508) == 0xaa55_0000
+    if !is_signed { return .None }
+    let free = u32_at(sector, 488)
+    let next = u32_at(sector, 492)
+    .Some(Summary {
+        free: if free == UNKNOWN { .None } else { .Some(free) }
+        next: if next == UNKNOWN { .None } else { .Some(Cluster { id: next }) }
+    })
+}
+
+pub const UNKNOWN: u64 = 0xffff_ffff

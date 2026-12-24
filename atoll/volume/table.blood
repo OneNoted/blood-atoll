@@ -25,6 +25,11 @@ pub fn Table.blank(g: Geometry) -> Table {
     table
 }
 
+pub fn Table.read(volume: [u8], g: Geometry, side: Side) -> Table {
+    let at = g.table_sector(side) * g.sector_bytes
+    Table { geometry: g.clone(), bytes: volume[at..at + g.table_bytes()].to_vec() }
+}
+
 pub fn Table.entry(table: Table, id: u64) -> u64 {
     match table.geometry.width {
         .Fat12 => {

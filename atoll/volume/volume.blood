@@ -1,15 +1,5 @@
 namespace atoll
 
-pub struct Entry {
-    pub path: str
-    pub parent: Option<u64>
-    pub depth: u64
-    pub record: Record
-    pub chain: Chain
-}
-
-pub fn Entry.is_folder(entry: Entry) -> bool { entry.record.is_folder() }
-
 pub struct Volume {
     pub image: [u8]
     pub geometry: Geometry
@@ -19,20 +9,6 @@ pub struct Volume {
     pub contents: Contents
     pub faults: Vec<Fault>
 }
-
-pub struct Contents {
-    pub root: Chain = Chain {}
-    pub label: Option<RootLabel> = .None
-    pub entries: Vec<Entry> = []
-    priv owners: Vec<u32> = []
-}
-
-pub const MOST_ENTRIES: u64 = 65_536
-pub const MOST_SLOTS: u64 = 65_536
-pub const MOST_DEPTH: u64 = 32
-pub const MOST_PATH: u64 = 1024
-
-priv const ROOT_OWNER: u32 = 0xffff_ffff
 
 pub fn Volume.open(image: [u8]) -> Volume fails { BootError } { Volume.open_with(image, 0, .First)? }
 
@@ -49,204 +25,9 @@ pub fn Volume.open_with(image: [u8], boot_at: u64, side: Side) -> Volume fails {
     if g.width == .Fat32 { check_reserved(volume, g, usage, mut faults) }
     let contents = Contents.walk(volume, table, mut faults)
     let boot = if identity.label is .Some(label) { label.text() } else { "" }
-    if identity.has_label && boot != contents.label_text() { faults.push(.BootLabel { boot, root: contents.label_text() }) }
-    if contents.lost(table) is .Some(lost) { faults.push(lost) }
+    if identity.has_label && boot != contents.label_text() { note(mut faults, .BootLabel { boot, root: contents.label_text() }) }
+    if contents.lost(table) is .Some(lost) { note(mut faults, lost) }
     Volume { image: volume, geometry: g, identity, table, usage, contents, faults }
-}
-
-pub fn Table.read(volume: [u8], g: Geometry, side: Side) -> Table {
-    let at = g.table_sector(side) * g.sector_bytes
-    Table { geometry: g.clone(), bytes: volume[at..at + g.table_bytes()].to_vec() }
-}
-
-priv fn check_tables(volume: [u8], table: Table, mut faults: Vec<Fault>) {
-    let g = table.geometry
-    if g.mirrored {
-        let a = Table.read(volume, g, .First)
-        let b = Table.read(volume, g, .Second)
-        if differences(a.bytes, b.bytes) is .Some(found) { faults.push(.Tables { bytes: found.0, first: found.1 }) }
-    }
-    let reserved = g.width.reserved_from()
-    if table.entry(0) != reserved - 0xf0 + g.media.to_u64() { faults.push(.Media { boot: g.media, table: table.entry(0) }) }
-    let (closed, healthy): (u64, u64) = match g.width {
-        .Fat12 => (0, 0),
-        .Fat16 => (0x8000, 0x4000),
-        .Fat32 => (0x800_0000, 0x400_0000),
-    }
-    let start = table.entry(1)
-    if start & closed != closed { faults.push(.Unclosed) }
-    if start & healthy != healthy { faults.push(.DiskErrors) }
-    if start | closed | healthy < reserved + 8 { faults.push(.TableStart(start)) }
-    let count: u64 = 0
-    let first: Option<(Cluster, u64)> = .None
-    for id in FIRST_CLUSTER.id..g.clusters + FIRST_CLUSTER.id {
-        if table.link(Cluster { id }) is .Illegal(value) {
-            count += 1
-            if first.is_none() { first = .Some((Cluster { id }, value)) }
-        }
-    }
-    if first is .Some(found) { faults.push(.IllegalLinks { count, first: found.0, value: found.1 }) }
-}
-
-pub fn differences(a: [u8], b: [u8]) -> Option<(u64, u64)> {
-    if a == b { return .None }
-    let count: u64 = 0
-    let first = std.bytes.common_prefix_len(a, b)
-    for i in first..std.num.min(a.len(), b.len()) { if a[i] != b[i] { count += 1 } }
-    .Some((count, first))
-}
-
-priv fn check_reserved(volume: [u8], g: Geometry, usage: Usage, mut faults: Vec<Fault>) {
-    if g.clusters < FAT32_CLUSTERS { faults.push(.FewClusters(g.clusters)) }
-    if g.backup is .Some(sector) && volume[sector * g.sector_bytes..][..BOOT] != volume[..BOOT] { faults.push(.BackupBoot(sector)) }
-    let .Some(sector) = g.info else { return }
-    let .Some(summary) = Summary.read(volume[sector * g.sector_bytes..]) else {
-        faults.push(.Summary(sector))
-        return
-    }
-    if summary.free is .Some(claimed) && claimed != usage.free { faults.push(.FreeCount { claimed, actual: usage.free }) }
-    if summary.next is .Some(next) && !g.holds(next) { faults.push(.NextFree(next.id)) }
-}
-
-@derive(Copy, Eq)
-pub struct Summary { pub free: Option<u64>, pub next: Option<Cluster> }
-
-pub fn Summary.read(sector: [u8]) -> Option<Summary> {
-    let is_signed = sector.starts_with(b"RRaA") && sector[484..].starts_with(b"rrAa") && u32_at(sector, 508) == 0xaa55_0000
-    if !is_signed { return .None }
-    let free = u32_at(sector, 488)
-    let next = u32_at(sector, 492)
-    .Some(Summary {
-        free: if free == UNKNOWN { .None } else { .Some(free) }
-        next: if next == UNKNOWN { .None } else { .Some(Cluster { id: next }) }
-    })
-}
-
-pub const UNKNOWN: u64 = 0xffff_ffff
-
-pub fn Contents.walk(volume: [u8], table: Table, mut faults: Vec<Fault>) -> Contents {
-    let g = table.geometry
-    let contents = Contents { owners: Vec.filled(g.clusters + FIRST_CLUSTER.id, 0) }
-    if g.root is .Chain(first) {
-        let (root, problem) = contents.trace(table, first, ROOT_OWNER)
-        if problem is .Some(cause) { faults.push(.Chain { path: "/", problem: cause }) }
-        contents.root = root
-    }
-    contents.list(volume, table, .None, mut faults)
-    let at: u64 = 0
-    while at < contents.entries.len() {
-        let entry = contents.entries[at]
-        if entry.is_folder() && !entry.chain.is_empty() { contents.list(volume, table, .Some(at), mut faults) }
-        at += 1
-    }
-    contents
-}
-
-priv fn Contents.list(mut c: Contents, volume: [u8], table: Table, folder: Option<u64>, mut faults: Vec<Fault>) {
-    let g = table.geometry
-    let bytes = c.folder_bytes(volume, g, folder)
-    let path = c.path_of(folder)
-    let start: u64 = 0
-    let depth: u64 = 1
-    if folder is .Some(index) {
-        depth = c.entries[index].depth + 1
-        let own = c.entries[index].chain.runs[0].first
-        if !links_agree(bytes, own, c.parent_link(index), g.width) { faults.push(.FolderLinks(path.clone())) }
-        start = if bytes.len() >= 2 * RECORD && bytes[0] == '.' && bytes[RECORD] == '.' { 2 } else { 0 }
-    }
-    if bytes.len() > MOST_SLOTS * RECORD {
-        faults.push(.Oversized(path.clone()))
-        bytes.truncate(MOST_SLOTS * RECORD)
-    }
-    let listing = Listing.read(bytes, g.width, start)
-    if (depth > MOST_DEPTH || path.len() > MOST_PATH) && !listing.records.is_empty() {
-        faults.push(.Deep(move path))
-        return
-    }
-    let shown = if path == "" { "/" } else { path.clone() }
-    for (slot, problem) in listing.faults { faults.push(.Record { folder: shown.clone(), slot, problem }) }
-    if folder.is_none() { c.label = listing.label }
-    else if listing.label is .Some(label) { faults.push(.Record { folder: path.clone(), slot: label.slot, problem: .Label }) }
-    let names: std.BTreeSet<str> = std.BTreeSet.new()
-    for record in move listing.records {
-        if c.entries.len() == MOST_ENTRIES {
-            if !faults.contains(.Crowded) { faults.push(.Crowded) }
-            return
-        }
-        let entry = Entry { path: "$path/${record.name}", parent: folder, depth, record, chain: Chain {} }
-        let (long, short) = entry.record.keys()
-        if names.contains(long) || names.contains(short) { faults.push(.Twice(entry.path.clone())) }
-        let _ = names.insert(move long)
-        let _ = names.insert(move short)
-        let problem = c.claim(table, mut entry)
-        if problem is .Some(cause) { faults.push(.Chain { path: entry.path.clone(), problem: cause }) }
-        c.entries.push(entry)
-    }
-}
-
-pub fn Record.keys(record: Record) -> (str, str) { (record.name.upper(), record.short.text().upper()) }
-
-priv fn Contents.claim(mut c: Contents, table: Table, mut entry: Entry) -> Option<ChainFault> {
-    let needed = table.geometry.clusters_for(entry.record.size)
-    let .Some(first) = entry.record.first else {
-        return if entry.is_folder() || needed == 0 { .None } else { .Some(.Length { needed, found: 0 }) }
-    }
-    let (chain, problem) = c.trace(table, first, c.entries.len().to_u32() + 1)
-    entry.chain = chain
-    let found = entry.chain.len()
-    if problem.is_none() && !entry.is_folder() && found != needed { .Some(.Length { needed, found }) } else { problem }
-}
-
-priv fn Contents.trace(mut c: Contents, table: Table, first: Cluster, owner: u32) -> (Chain, Option<ChainFault>) {
-    let chain = Chain {}
-    if !table.geometry.holds(first) { return (chain, .Some(.Outside(first.id))) }
-    let at = first
-    loop {
-        let held = c.owners[at.id]
-        if held == owner { return (chain, .Some(.Loop(at))) }
-        if held != 0 { return (chain, .Some(.Shared(at))) }
-        c.owners[at.id] = owner
-        chain.push(at)
-        match table.link(at) {
-            .Next(next) => { at = next },
-            .End => return (chain, .None),
-            link => return (chain, .Some(.Broken { at, link })),
-        }
-    }
-}
-
-priv fn Contents.lost(c: Contents, table: Table) -> Option<Fault> {
-    let clusters: u64 = 0
-    let first: Option<Cluster> = .None
-    for id in FIRST_CLUSTER.id..c.owners.len() {
-        let cluster = Cluster { id }
-        if c.is_owned(cluster) || table.link(cluster) is .Free | .Bad { continue }
-        clusters += 1
-        if first.is_none() { first = .Some(cluster) }
-    }
-    .Some(.Lost { clusters, first: first? })
-}
-
-pub fn Contents.is_owned(c: Contents, cluster: Cluster) -> bool { c.owners[cluster.id] != 0 }
-
-pub fn Contents.label_text(c: Contents) -> str { if c.label is .Some(root) { root.label.text() } else { "" } }
-
-pub fn Contents.path_of(c: Contents, folder: Option<u64>) -> str {
-    if folder is .Some(index) { c.entries[index].path.clone() } else { "" }
-}
-
-pub fn Contents.parent_link(c: Contents, index: u64) -> Option<Cluster> { c.entries[c.entries[index].parent?].record.first }
-
-pub fn Contents.folder_bytes(c: Contents, volume: [u8], g: Geometry, folder: Option<u64>) -> Vec<u8> {
-    if folder is .Some(index) { return gathered(volume, c.entries[index].chain, g, std.u64.MAX) }
-    let at = g.root_sector() * g.sector_bytes
-    if g.root is .Slots(slots) { volume[at..at + slots * RECORD].to_vec() } else { gathered(volume, c.root, g, std.u64.MAX) }
-}
-
-priv fn gathered(volume: [u8], chain: Chain, g: Geometry, length: u64) -> Vec<u8> {
-    let bytes: Vec<u8> = []
-    for extent in chain.extents(g, length) { bytes.push_bytes(volume[extent.at..extent.at + extent.bytes]) }
-    bytes
 }
 
 pub fn Volume.find(volume: Volume, path: str) -> Option<u64> {
@@ -264,18 +45,11 @@ pub fn Volume.find(volume: Volume, path: str) -> Option<u64> {
     .None
 }
 
-priv fn Record.is_named(record: Record, key: str) -> bool {
-    let (long, short) = record.keys()
-    long == key || short == key
-}
-
 pub fn Volume.content(volume: Volume, index: u64) -> Vec<u8> {
     let entry = volume.contents.entries[index]
-    let length = if entry.is_folder() { std.u64.MAX } else { entry.record.size }
-    gathered(volume.image, entry.chain, volume.geometry, length)
+    let g = volume.geometry
+    entry.chain.read(g, volume.image, if entry.is_folder() { entry.chain.bytes(g) } else { entry.record.size })
 }
-
-pub fn Volume.chain_bytes(volume: Volume, chain: Chain) -> Vec<u8> { gathered(volume.image, chain, volume.geometry, std.u64.MAX) }
 
 pub fn Volume.is_sound(volume: Volume) -> bool { volume.faults.all { fault => fault.is_harmless() } }
 
@@ -286,6 +60,5 @@ pub fn Volume.record_offset(volume: Volume, index: u64) -> u64 {
 
 pub fn Volume.slot_offset(volume: Volume, folder: Option<u64>, slot: u64) -> u64 {
     let g = volume.geometry
-    let chain = if folder is .Some(index) { volume.contents.entries[index].chain } else { volume.contents.root }
-    chain.offset(g, slot * RECORD) ?? g.root_sector() * g.sector_bytes + slot * RECORD
+    volume.contents.chain_of(folder).offset(g, slot * RECORD) ?? g.root_sector() * g.sector_bytes + slot * RECORD
 }

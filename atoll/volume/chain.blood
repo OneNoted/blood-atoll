@@ -68,8 +68,19 @@ pub fn Chain.window(chain: Chain, g: Geometry, from: u64, to: u64) -> Vec<Extent
 }
 
 pub fn Chain.offset(chain: Chain, g: Geometry, logical: u64) -> Option<u64> {
-    for extent in chain.extents(g, chain.len() * g.cluster_bytes()) {
-        if logical - extent.logical < extent.bytes { return .Some(extent.at + logical - extent.logical) }
+    let left = logical
+    for run in chain.runs {
+        let room = run.count * g.cluster_bytes()
+        if left < room { return .Some(g.offset_of(run.first) + left) }
+        left -= room
     }
     .None
+}
+
+pub fn Chain.bytes(chain: Chain, g: Geometry) -> u64 { chain.len() * g.cluster_bytes() }
+
+pub fn Chain.read(chain: Chain, g: Geometry, volume: [u8], length: u64) -> Vec<u8> {
+    let bytes: Vec<u8> = []
+    for extent in chain.extents(g, length) { bytes.push_bytes(volume[extent.at..extent.at + extent.bytes]) }
+    bytes
 }

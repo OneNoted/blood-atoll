@@ -44,8 +44,15 @@ pub enum Fault {
     Twice(str)
     Deep(str)
     Oversized(str)
-    Crowded
+    Crowded(str)
     Lost { clusters: u64, first: Cluster }
+    More
+}
+
+pub const MOST_FAULTS: u64 = 1000
+
+pub fn note(mut faults: Vec<Fault>, move fault: Fault) {
+    if faults.len() < MOST_FAULTS { faults.push(fault) } else if faults.len() == MOST_FAULTS { faults.push(.More) }
 }
 
 pub fn Fault.is_harmless(fault: Fault) -> bool { fault is .FreeCount { .. } | .NextFree(_) | .BootLabel { .. } | .FewClusters(_) }
@@ -76,10 +83,11 @@ impl std.Show for Fault {
             .Twice(path) => out.push("$path exists twice"),
             .Deep(path) => out.push("$path is too deep to look into"),
             .Oversized(path) => out.push("$path has more than $MOST_SLOTS slots"),
-            .Crowded => out.push("more than $MOST_ENTRIES files and folders, the rest is left out"),
+            .Crowded(path) => out.push("$path is cut short: there are more than $MOST_ENTRIES files and folders"),
             .Lost { clusters, first } => {
                 out.push("${counted(clusters, "cluster")} in use without belonging to anything, from ${first.id} on")
             },
+            .More => out.push("and more than these $MOST_FAULTS"),
         }
     }
 }

@@ -50,11 +50,9 @@ pub fn Volume.free_name(volume: Volume, place: Place) -> Name fails { Error } {
 }
 
 pub fn Volume.folder(volume: Volume, index: Option<u64>) -> Folder {
-    let chain = if index is .Some(i) { volume.contents.entries[i].chain.clone() } else { volume.contents.root.clone() }
-    Folder { index, chain, bytes: volume.contents.folder_bytes(volume.image, volume.geometry, index) }
+    let bytes = volume.contents.folder_bytes(volume.image, volume.geometry, index)
+    Folder { index, chain: volume.contents.chain_of(index).to_owned(), bytes }
 }
-
-pub fn Volume.link_to(volume: Volume, folder: Option<u64>) -> Option<Cluster> { volume.contents.entries[folder?].record.first }
 
 pub struct Revision {
     pub geometry: Geometry

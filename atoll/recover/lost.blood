@@ -61,7 +61,7 @@ pub fn Volume.rescue(volume: Volume, head: Cluster) -> Vec<u8> fails { Error } {
     for lost in volume.lost_chains() {
         if lost.chain.first() != .Some(head) { continue }
         if !lost.is_whole() { fail .Repair(.NotWhole(head)) }
-        return volume.chain_bytes(lost.chain)
+        return lost.chain.read(volume.geometry, volume.image, lost.chain.bytes(volume.geometry))
     }
     fail .Repair(.NotLost(head))
 }
