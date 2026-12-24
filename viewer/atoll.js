@@ -10,6 +10,8 @@ export async function loadAtoll(url) {
   return new Atoll(instance.exports)
 }
 
+const written = bytes => ({ bytes })
+
 export class Atoll {
   constructor(library) {
     this.library = library
@@ -25,14 +27,14 @@ export class Atoll {
   }
 
   edit(image, change, content = new Uint8Array(), partition = anyPartition) {
-    return this.answer("atoll_edit", [image, partition, encoder.encode(JSON.stringify(change)), content], 1 << 12)
+    return this.answer("atoll_edit", [written(image), partition, encoder.encode(JSON.stringify(change)), content], 1 << 12)
   }
 
   format(profile, label = "", serial = null) {
     const bytes = this.withBytes([encoder.encode(profile)], args => this.library.atoll_blank_bytes(...args)) >>> 0
     if (!bytes) throw new Error(profile + " is no volume")
     const image = new Uint8Array(bytes)
-    this.answer("atoll_format", [image, encoder.encode(JSON.stringify({ profile, label, serial }))], 1 << 12)
+    this.answer("atoll_format", [written(image), encoder.encode(JSON.stringify({ profile, label, serial }))], 1 << 12)
     return image
   }
 
@@ -48,7 +50,7 @@ export class Atoll {
 
   call(name, inputs, room) {
     const reply = new Uint8Array(room)
-    const size = this.withBytes([...inputs, reply], args => this.library[name](...args)) >>> 0
+    const size = this.withBytes([...inputs, written(reply)], args => this.library[name](...args)) >>> 0
     if (size === MISSING) return null
     return size > room ? this.call(name, inputs, size) : reply.subarray(0, size)
   }
@@ -56,18 +58,25 @@ export class Atoll {
   withBytes(inputs, use) {
     const { memory, blood_alloc, blood_free } = this.library
     const held = []
-    const args = inputs.flatMap(input => {
-      if (!(input instanceof Uint8Array)) return [input]
-      const size = Math.max(input.length, 1)
-      const at = blood_alloc(size, 16) >>> 0
-      if (!at) throw new Error("not enough memory for this image")
-      held.push({ input, at, size })
-      return [at, input.length]
-    })
-    for (const { input, at } of held) new Uint8Array(memory.buffer, at, input.length).set(input)
+    const args = []
     try {
+      for (const input of inputs) {
+        if (typeof input === "number") {
+          args.push(input)
+          continue
+        }
+        const bytes = input.bytes ?? input
+        const size = Math.max(bytes.length, 1)
+        const at = blood_alloc(size, 16) >>> 0
+        if (!at) throw new Error("not enough memory for this image")
+        held.push({ bytes, at, size, returns: bytes !== input })
+        args.push(at, bytes.length)
+      }
+      for (const { bytes, at } of held) new Uint8Array(memory.buffer, at, bytes.length).set(bytes)
       const result = use(args)
-      for (const { input, at } of held) input.set(new Uint8Array(memory.buffer, at, input.length))
+      for (const { bytes, at, returns } of held) {
+        if (returns) bytes.set(new Uint8Array(memory.buffer, at, bytes.length))
+      }
       return result
     } finally {
       for (const { at, size } of held) blood_free(at, size)
