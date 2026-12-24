@@ -15,14 +15,14 @@ run = ["mkdir -p build", "blood build -o build/atoll"]
 description = "Copy the viewer into the program after a change in viewer/"
 run = "viewer/embed.sh"
 
-[tasks.web]
-description = "Build the live viewer into build/web"
+[tasks.site]
+description = "Build the web page in build/site"
 depends = ["build"]
 run = "viewer/build.sh"
 
 [tasks.page]
-description = "Try the offline and the live viewer in headless Chromium"
-depends = ["web"]
+description = "Use the web page and an offline page in headless Chromium (needs Node, and CHROMIUM if it is not called chromium)"
+depends = ["site"]
 run = "node tests/page/page.mjs"
 
 [tasks.oracle]

@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' blob:; media-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Atoll: open and edit FAT disk images in your browser</title>
+<meta name="description" content="Open a floppy, SD card or USB stick image, get files out, put files in and see which clusters each one sits in. Nothing is uploaded.">
+<link rel="canonical" href="https://onenoted.github.io/blood-atoll/">
+<meta name="theme-color" content="#9fe3d3">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Atoll">
+<meta property="og:title" content="Atoll: open and edit FAT disk images in your browser">
+<meta property="og:description" content="Drop a floppy, SD card or USB stick image on the page, walk through its folders and see which clusters each file sits in.">
+<meta property="og:url" content="https://onenoted.github.io/blood-atoll/">
+<meta property="og:image" content="https://onenoted.github.io/blood-atoll/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A floppy disk drawn as a ring of coloured tiles around free space, with one file in seven pieces marked in coral">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="touch.png">
+<link rel="preload" href="fonts/jost.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://onenoted.github.io/blood-atoll/#app",
+      "name": "Atoll",
+      "url": "https://onenoted.github.io/blood-atoll/",
+      "image": "https://onenoted.github.io/blood-atoll/card.png",
+      "description": "Opens, edits, checks and repairs FAT12, FAT16 and FAT32 disk images in the browser or from the command line.",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "Any browser with WebAssembly, Linux, macOS",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "name": "blood-atoll",
+      "codeRepository": "https://github.com/OneNoted/blood-atoll",
+      "programmingLanguage": "Blood",
+      "targetProduct": { "@id": "https://onenoted.github.io/blood-atoll/#app" }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header>
+  <a class="brand" href="./"><img src="mark.svg" width="34" height="34" alt="">Atoll</a>
+  <nav aria-label="Page">
+    <a href="explore/">Sector explorer</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/OneNoted/blood-atoll/tree/main/docs">Docs</a>
+    <a href="https://github.com/OneNoted/blood-atoll">Source</a>
+  </nav>
+</header>
+<main>
+  <div class="tool" id="tool">
+    <div class="title">
+      <span class="curve" aria-hidden="true"></span>
+      <h1>Open a disk image and see where every file sits</h1>
+      <p>A floppy, an SD card or a USB stick, saved as a file. Drop yours here. It never leaves your computer.</p>
+      <label class="button main">Open an image<input type="file" id="open"></label>
+      <div class="health">
+        <h2 id="health">No damage in 21 files and 5 folders</h2>
+        <ul id="problems" tabindex="0" aria-label="Problems" hidden></ul>
+        <p class="buttons" id="repairs"></p>
+        <p class="buttons"><button id="scratch">Scratch it and see</button><button id="undo" hidden>Undo</button></p>
+      </div>
+    </div>
+    <div class="stage">
+      <img src="disk.webp" width="900" height="900" alt="Map of a floppy disk: files form a ring of sand and reef coloured tiles, free space is the dark water inside, and one file in seven pieces is marked in coral">
+      <canvas id="map" tabindex="0" role="slider" aria-label="Clusters of the disk, from the outer edge inwards. Arrow keys move, Enter picks the file." aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></canvas>
+      <div class="hub" id="hub"></div>
+    </div>
+    <div class="right">
+      <section class="side" aria-label="Files on the disk">
+        <h2 id="label">Reef 1996</h2>
+        <p class="shape" id="shape">FAT12, 1.4 MB, clusters of 512 bytes</p>
+        <label class="partitions" id="partitions" hidden>Volume <select id="partition"></select></label>
+        <div class="tree" id="tree"></div>
+      </section>
+      <section class="chosen" id="chosen" aria-labelledby="path" hidden>
+        <h2 id="path"></h2>
+        <p id="facts"></p>
+        <div class="preview" id="preview"></div>
+        <details><summary>Clusters in reading order</summary><ol id="pieces"></ol></details>
+        <p class="buttons"><button id="save-file">Save this file</button><button id="remove">Remove it</button></p>
+      </section>
+    </div>
+    <div class="desk">
+      <p class="buttons">
+        <label class="button">Add files<input type="file" id="add" multiple></label>
+        <button id="save">Save the image</button>
+        <button id="new">New empty disk</button>
+        <a class="button" id="explore" href="explore/">Look at single sectors</a>
+      </p>
+      <p class="said" id="said" role="status"></p>
+      <ul class="legend" aria-label="Colours of the map">
+        <li class="tables">Boot sector and tables</li>
+        <li class="folders">Folders</li>
+        <li class="free">Free</li>
+        <li class="bad">Marked bad</li>
+        <li class="lost">Lost</li>
+        <li class="picked">Chosen file</li>
+      </ul>
+    </div>
+  </div>
+
+  <section class="can">
+    <h2>What you can do with it</h2>
+    <dl>
+      <dt>Get files off old disks</dt>
+      <dd>Pictures, sounds and text open on this page, everything else shows as bytes. Long names, dates and hidden or read-only marks are kept. Works on whole images and on the partitions inside a card or stick.</dd>
+      <dt>Fill a disk for an emulator or a board</dt>
+      <dd>Make an empty floppy or FAT16 or FAT32 disk, drop files on it, save the image. On the command line, <code>atoll build</code> makes the same image from a list of files every time and can pin a file to a sector, so that a boot loader finds it without knowing what a folder is.</dd>
+      <dt>Find out what is broken</dt>
+      <dd>Atoll names every fault: files cut off or crossed, clusters nobody owns, copies of the table that disagree. Where a good copy exists, it can put it back. It always works on a copy and never writes to the image you opened.</dd>
+      <dt>Move everything to another size</dt>
+      <dd><code>atoll repack old.img fat32:64 card.img</code> carries all files to a new disk, each in one piece, with their names and dates.</dd>
+      <dt>Look below the files</dt>
+      <dd>The <a href="explore/">sector explorer</a> shows any sector, free space included, and says what it belongs to. <code>atoll view</code> writes the same explorer with your disk in it as one HTML file that works offline.</dd>
+    </dl>
+  </section>
+
+  <section class="chain">
+    <div>
+      <h2>Why a file ends up in pieces</h2>
+      <p>A FAT disk is cut into clusters of equal size. A folder only knows the first cluster of a file. For the rest there is a table with one entry per cluster, and each entry holds the number of the next one.</p>
+      <p>When you delete files, holes stay behind, and a larger file that comes later may have to fill several of them. That is what happened to the big chart on the example disk: after cluster 215 it goes on at 248. Lose that one entry, and everything behind it is lost.</p>
+      <p>This is why every FAT disk keeps the table twice, and why the scratched example can be repaired.</p>
+    </div>
+    <ol class="links" aria-label="Part of the allocation table of the example disk">
+      <li class="ours"><b>213</b> next is 214</li>
+      <li class="ours"><b>214</b> next is 215</li>
+      <li class="ours"><b>215</b> next is 248</li>
+      <li><b>216</b> next is 217</li>
+      <li class="gap">31 more of <i>1996-02.csv</i></li>
+      <li class="ours"><b>248</b> next is 249</li>
+      <li class="ours"><b>249</b> next is 250</li>
+    </ol>
+  </section>
+
+  <section class="install" id="install">
+    <h2>On the command line</h2>
+    <div class="ways">
+      <div>
+        <p>This page needs no installation. The program has 31 commands, from <code>list</code> and <code>get</code> to <code>repair</code> and <code>firmware</code>. It opens an image without mounting it and always writes to a new file.</p>
+        <h3>Download</h3>
+        <p>Take the archive for Linux or macOS from the <a href="https://github.com/OneNoted/blood-atoll/releases/latest">latest release</a> and unpack it:</p>
+        <pre tabindex="0">tar -xzf atoll-linux-x86_64.tar.gz
+atoll/atoll --help</pre>
+        <h3>Or build it</h3>
+        <p>You need <a href="https://blood-lang.org">Blood</a> and Clang.</p>
+        <pre tabindex="0">git clone https://github.com/OneNoted/blood-atoll
+cd blood-atoll
+blood pkg update
+mkdir -p build
+blood build -o build/atoll</pre>
+      </div>
+      <div>
+        <p>Save the image on this page, and you can follow along:</p>
+        <pre class="session" tabindex="0" aria-label="A session on the command line"><b>$ atoll get reef.img '/Charts/Whole atoll.bmp' chart.bmp</b>
+chart.bmp: 129690 bytes
+<b>$ atoll extents reef.img '/Charts/Whole atoll.bmp'</b>
+file_byte  image_byte  sector  clusters  bytes
+        0      102912     201        46  23552
+    23552      142848     279        31  15872
+    39424      176128     344        58  29696
+    69120      222720     435        24  12288
+    81408      252416     493        40  20480
+   101888      289792     566        35  17920
+   119808      325120     635        20   9882
+<b>$ atoll put reef.img /Notes/today.txt README.md new.img</b>
+new.img: a copy with 17920 bytes rewritten
+<b>$ atoll compare reef.img new.img</b>
+/Notes/today.txt: only in the second image
+<b>$ atoll check new.img</b>
+sound: 22 files, 5 folders, 613811 bytes</pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="more">
+    <div>
+      <h2>What it doesn't do</h2>
+      <ul>
+        <li>exFAT, NTFS and ISO images do not open, nor do GPT disks or logical partitions.</li>
+        <li>It reads image files. To get one from a real floppy or card, copy the device with a tool such as <code>dd</code> first.</li>
+        <li>The browser holds the whole image in memory, so for a card of several gigabytes take the command line.</li>
+        <li>On the command line, new files are dated 1 January 1980, so that the same steps always give the same image. <code>atoll set --at</code> changes that.</li>
+        <li>It is written in a language that is still pre-alpha. Keep your originals.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>For readers of Blood</h2>
+      <p>The library takes bytes and returns bytes. An edit doesn't touch the image but returns a <code>Draft</code>, a list of places and what to write there. The program writes it into a new file, this page applies it to its copy in memory, and both run the same code.</p>
+      <p>A function that touches files has to say so with <code>needs</code>, and the compiler checks it. No function of the library does. Damage is a value, too: a broken volume still opens and carries a list of typed faults with their places.</p>
+      <p>The <a href="https://github.com/OneNoted/blood-atoll/tree/main/examples/reef">example disk</a> is a small Blood program that computes the charts and tides and puts them on a floppy with the library.</p>
+    </div>
+    <div>
+      <h2>From the same shelf</h2>
+      <ul>
+        <li><a href="https://onenoted.github.io/blood-quarry/">Quarry</a> runs SQL on the CSV files you just got off that disk.</li>
+        <li><a href="https://onenoted.github.io/blood-strata/">Strata</a> stores sensor readings on bare flash chips and survives a pulled plug.</li>
+        <li><a href="https://onenoted.github.io/blood-kestrel/">Kestrel</a> assembles and simulates the firmware that would read your card.</li>
+        <li><a href="https://github.com/OneNoted/blood-transfusions-boogaloo">All projects of the collection</a></li>
+      </ul>
+    </div>
+  </section>
+</main>
+<footer>
+  <p>Atoll is open source: <a href="https://github.com/OneNoted/blood-atoll">github.com/OneNoted/blood-atoll</a></p>
+</footer>
+<dialog id="blank" aria-labelledby="blank-title">
+  <form method="dialog">
+    <h2 id="blank-title">New empty disk</h2>
+    <label>Size
+      <select id="blank-size">
+        <option value="floppy:360">360 KB floppy</option>
+        <option value="floppy:720">720 KB floppy</option>
+        <option value="floppy:1200">1.2 MB floppy</option>
+        <option value="floppy:1440" selected>1.44 MB floppy</option>
+        <option value="floppy:2880">2.88 MB floppy</option>
+        <option value="fat16:16">16 MB disk, FAT16</option>
+        <option value="fat16:32">32 MB disk, FAT16</option>
+        <option value="fat32:64">64 MB disk, FAT32</option>
+        <option value="fat32:128">128 MB disk, FAT32</option>
+      </select>
+    </label>
+    <label>Label <input id="blank-label" maxlength="11" autocomplete="off" placeholder="up to 11 letters"></label>
+    <p class="buttons"><button class="main" value="make">Make it</button><button value="no" formnovalidate>Cancel</button></p>
+  </form>
+</dialog>
+</body>
+</html>

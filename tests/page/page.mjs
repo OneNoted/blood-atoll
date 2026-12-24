@@ -12,7 +12,10 @@ const path = name => join(root, name)
 const local = name => pathToFileURL(path(name)).href
 const atoll = (...args) => execFileSync("build/atoll", args, { encoding: "utf8" })
 const secret = Buffer.from("unrelated unused sector bytes")
-const types = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".wasm": "application/wasm" }
+const types = {
+  ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".wasm": "application/wasm",
+  ".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2"
+}
 
 function writePages() {
   const image = path("station.img")
@@ -76,10 +79,70 @@ async function exploreOffline({ open, evaluate, call }) {
   console.log("Offline pages: navigation, extents, search, filters, byte highlights and 375 pixels")
 }
 
-async function choose({ call }, file) {
+async function choose({ call }, file, selector = ".open input") {
   const { root: { nodeId } } = await call("DOM.getDocument")
-  const input = await call("DOM.querySelector", { nodeId, selector: ".open input" })
+  const input = await call("DOM.querySelector", { nodeId, selector })
   await call("DOM.setFileInputFiles", { nodeId: input.nodeId, files: [file] })
+}
+
+const press = id => `document.getElementById("${id}").click()`
+const text = id => `document.getElementById("${id}").textContent`
+
+async function editLive(browser, url) {
+  const { open, evaluate, until } = browser
+  await open(url)
+  await until('document.body.classList.contains("live")')
+  assert.equal(await evaluate(text("label")), "REEF 1996")
+  assert.equal(await evaluate(text("path")), "Whole atoll.bmp")
+  assert.equal(await evaluate('document.querySelectorAll("#pieces li").length'), 7)
+  await until('document.querySelector("#preview img").naturalWidth === 360')
+  await evaluate(press("scratch"))
+  assert.match(await evaluate(text("health")), /problems found/)
+  assert.match(await evaluate(text("facts")), /can be reached/)
+  await evaluate('document.querySelector("#repairs button").click()')
+  assert.equal(await evaluate(text("health")), "No damage in 21 files and 5 folders")
+  writeFileSync(path("Added by hand.txt"), "twelve terns\n".repeat(100))
+  await choose(browser, path("Added by hand.txt"), "#add")
+  await until(text("said") + '.startsWith("Added")')
+  assert.equal(await evaluate(text("path")), "Added by hand.txt")
+  assert.match(await evaluate('document.querySelector("#preview pre").textContent'), /^twelve terns/)
+  await evaluate(press("remove"))
+  assert.equal(await evaluate(text("health")), "No damage in 21 files and 5 folders")
+  await evaluate(press("undo"))
+  assert.equal(await evaluate(text("health")), "No damage in 22 files and 5 folders")
+  await evaluate('document.getElementById("map").focus()')
+  await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Home" })
+  assert.equal(await evaluate('document.getElementById("map").getAttribute("aria-valuetext")'), "Sector 0, Boot sector")
+  await evaluate(press("new"))
+  await evaluate('document.getElementById("blank-label").value = "Card"; document.querySelector("#blank button").click()')
+  await until(text("label") + ' === "CARD"')
+  await choose(browser, path("disk.img"), "#open")
+  await until(text("label") + ' === "BUOY 07"')
+  assert.equal(await evaluate('document.getElementById("partitions").hidden'), false)
+  await choose(browser, path("noise.img"), "#open")
+  await until(text("said") + '.startsWith("noise.img: ")')
+  for (const width of [360, 768]) {
+    await open(url + "?" + width, width, 800)
+    await until('document.body.classList.contains("live")')
+    assert(await evaluate('document.documentElement.scrollWidth <= innerWidth'), "scrolls sideways at " + width)
+  }
+  console.log("Landing page: example, damage and repair, adding, removing, undo, keyboard, new disk, partitions and noise")
+}
+
+function writeImages() {
+  const image = readFileSync(path("station.img"))
+  const damaged = Buffer.from(image)
+  damaged[19 * 512 + 32] = 0xe5
+  writeFileSync(path("damaged.img"), damaged)
+  const disk = Buffer.concat([Buffer.alloc(64 * 512), image, damaged])
+  disk.writeUInt16LE(0xaa55, 510)
+  for (const [at, start] of [[446, 64], [462, 64 + 2880]]) {
+    disk[at + 4] = 1
+    disk.writeUInt32LE(start, at + 8)
+    disk.writeUInt32LE(2880, at + 12)
+  }
+  writeFileSync(path("disk.img"), disk)
+  writeFileSync(path("noise.img"), Buffer.from(Array.from({ length: 4096 }, (_, i) => i * i * 31 & 255)))
 }
 
 async function exploreLive(browser, url) {
@@ -88,21 +151,10 @@ async function exploreLive(browser, url) {
   await until('document.querySelector("#label").textContent === "BUOY 07"')
   await evaluate('document.querySelector("[data-tab=hex]").click()')
   assert.match(await evaluate('document.querySelector(".hex").textContent'), /BUOY\/1/)
-  const damaged = readFileSync(path("station.img"))
-  damaged[19 * 512 + 32] = 0xe5
-  writeFileSync(path("damaged.img"), damaged)
   await choose(browser, path("damaged.img"))
   await until('document.querySelector(".open-message").textContent === "damaged.img"')
   assert.match(await evaluate('document.querySelector("#problems").textContent'), /3 clusters in use without belonging/)
   assert.equal(await evaluate('document.querySelector("#legend").textContent.includes("Lost")'), true)
-  const disk = Buffer.concat([Buffer.alloc(64 * 512), readFileSync(path("station.img")), damaged])
-  disk.writeUInt16LE(0xaa55, 510)
-  for (const [at, start] of [[446, 64], [462, 64 + 2880]]) {
-    disk[at + 4] = 1
-    disk.writeUInt32LE(start, at + 8)
-    disk.writeUInt32LE(2880, at + 12)
-  }
-  writeFileSync(path("disk.img"), disk)
   await choose(browser, path("disk.img"))
   await until('document.querySelector("select[aria-label=Partition]").value === "1"')
   await evaluate('document.querySelector("select[aria-label=Partition]").value = "2"; document.querySelector("select[aria-label=Partition]").dispatchEvent(new Event("change"))')
@@ -110,13 +162,13 @@ async function exploreLive(browser, url) {
   writeFileSync(path("text.txt"), "no disk at all")
   await choose(browser, path("text.txt"))
   await until('/text.txt: not a FAT volume/.test(document.querySelector(".open-message").textContent)')
-  console.log("Live page: example, dropped image, damage, partitions and a file that is no image")
+  console.log("Sector explorer: example, dropped image, damage, partitions and a file that is no image")
 }
 
 const server = createServer((request, response) => {
-  const name = request.url === "/" ? "index.html" : request.url.slice(1)
+  const name = request.url.split("?")[0].replace("/blood-atoll/", "").replace(/(^|\/)$/, "$1index.html")
   try {
-    const body = readFileSync(join("build/web", name))
+    const body = readFileSync(join("build/site", name))
     response.writeHead(200, { "content-type": types[extname(name)] ?? "application/octet-stream" }).end(body)
   } catch {
     response.writeHead(404).end()
@@ -125,10 +177,13 @@ const server = createServer((request, response) => {
 
 try {
   writePages()
+  writeImages()
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve))
   await inspectBrowser(path("profile"), async browser => {
     await exploreOffline(browser)
-    await exploreLive(browser, `http://127.0.0.1:${server.address().port}/`)
+    const url = `http://127.0.0.1:${server.address().port}/blood-atoll/`
+    await exploreLive(browser, url + "explore/")
+    await editLive(browser, url)
   })
 } finally {
   server.close()

@@ -72,7 +72,8 @@ export async function inspectBrowser(profile, exercise) {
     for (const domain of ["Page", "Network", "Runtime", "DOM"]) await call(domain + ".enable")
     await exercise({ evaluate, open, until, call })
     assert.deepEqual(errors, [])
-    assert(requests.length > 0 && requests.every(url => url.startsWith("file:///") || url.startsWith("http://127.0.0.1:")))
+    const near = ["file:///", "http://127.0.0.1:", "blob:http://127.0.0.1:"]
+    assert.deepEqual(requests.filter(url => !near.some(start => url.startsWith(start))), [])
   } finally {
     for (const pending of inflight.values()) clearTimeout(pending.timer)
     if (browser.exitCode === null) {

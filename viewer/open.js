@@ -1,6 +1,6 @@
-import { anyPartition, loadAtoll } from "./atoll.js"
+import { anyPartition, loadAtoll } from "../atoll.js"
 
-const atoll = await loadAtoll("atoll.wasm")
+const atoll = await loadAtoll("../atoll.wasm")
 const mode = document.getElementById("mode")
 const message = document.createElement("p")
 const picker = document.createElement("label")
@@ -50,5 +50,15 @@ addEventListener("drop", event => {
   if (event.dataTransfer.files[0]) open(event.dataTransfer.files[0])
 })
 
-const sample = await fetch("buoy.img")
-show(new Uint8Array(await sample.arrayBuffer()), "Example: the disk of a buoy logger. Drop your own image anywhere on this page.")
+async function example() {
+  const sample = await fetch("buoy.img")
+  show(new Uint8Array(await sample.arrayBuffer()), "Example: the disk of a buoy logger. Drop your own image anywhere on this page.")
+}
+
+if (opener) {
+  addEventListener("message", ({ source, origin, data }) => {
+    if (source === opener && origin === location.origin) show(data.image, data.name, data.partition)
+  })
+  opener.postMessage("ready", location.origin)
+  setTimeout(() => current || example(), 1500)
+} else await example()
