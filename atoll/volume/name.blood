@@ -19,8 +19,8 @@ impl std.Show for NameError {
     fn show(error: NameError, mut out: str) {
         match error {
             .Length => out.push("a name has 1 to 255 characters"),
-            .Byte(byte) => out.push("byte $byte cannot be part of a name"),
-            .Character(unit) => out.push("character $unit cannot be part of a name"),
+            .Byte(byte) => out.push("${sign(byte.to_u16())} cannot be part of a name"),
+            .Character(unit) => out.push("${sign(unit)} cannot be part of a name"),
             .Dot => out.push("a misplaced space or dot"),
             .Ending => out.push("a name cannot end with a space or a dot"),
             .Device => out.push("DOS keeps this name for a device"),
@@ -31,6 +31,11 @@ impl std.Show for NameError {
             .Padding => out.push("a long name with text after its end"),
         }
     }
+}
+
+priv fn sign(unit: u16) -> str {
+    let is_visible = (unit > ' ' && unit <= '~') || (unit > 160 && unit < 0xd800)
+    if is_visible { "the sign ${std.text.from_scalar(unit.to_u32())}" } else { "character $unit" }
 }
 
 @derive(Copy, Eq)
@@ -238,7 +243,7 @@ pub struct Label { pub field: [u8; 11] }
 pub fn Label.parse(text: str) -> Label fails { NameError } {
     if text == "" || text.len() > 11 { fail .Length }
     if text.starts_with(" ") || text.ends_with(" ") || text.contains(".") { fail .Dot }
-    if !text.is_ascii() { fail .Byte(0xff) }
+    for unit in std.utf16.utf8_to_utf16(text) { if unit > 127 { fail .Character(unit) } }
     let label = Label { field: BLANK_FIELD }
     let _ = std.slice.copy_from(mut label.field[..text.len()], std.text.ascii_upper_str(text))
     if label == UNNAMED { fail .Device }

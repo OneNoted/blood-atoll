@@ -50,6 +50,11 @@ test "chains that are too short, too long, cut off or circular are told apart" {
 test "names that differ only in case cannot live in one folder" {
     let image = floppy_with([short_record("LOG     TXT", 32, 24, 2, 1), short_record("LOG     TXT", 32, 0, 3, 1)], [(2, .End), (3, .End)])
     assert faults(Volume.open(image)?) == "/LOG.TXT exists twice"
+    let raw: Vec<u8> = []
+    for (short, long) in [(b"REPORT~1   ", "Report for March"), (b"REPORT~2   ", "report~1")] {
+        NewRecord { name: Name { short: ShortName { field: short }, long: .Some(long.clone()) }, attributes: std.Flags8.empty() }.push(.Fat12, mut raw)
+    }
+    assert faults(Volume.open(floppy_with([raw], []))?) == "/report~1 exists twice"
 }
 
 test "a folder that contains itself is looked into once" {
@@ -78,14 +83,43 @@ test "the tables, their marks and the boot sector are checked against each other
     let table: u64 = 8 * 512
     let cases: Vec<(u64, u8, str)> = [
         (table, 0xf0, "the two allocation tables differ in 1 byte, the first at table byte 0\nthe boot sector says media 248, the allocation table starts with 65520"),
-        (table + 3, 0x7f, "the two allocation tables differ in 1 byte, the first at table byte 3\nthe volume was not closed properly"),
-        (table + 3, 0xbf, "the two allocation tables differ in 1 byte, the first at table byte 3\nthe volume is marked as having disk errors"),
+        (table + 3, 0x7f, "the two allocation tables differ in 1 byte, the first at table byte 3\nthe volume was not unmounted properly"),
+        (table + 3, 0xbf, "the two allocation tables differ in 1 byte, the first at table byte 3\nanother system noted errors while reading the disk"),
         (table + 2, 0, "the two allocation tables differ in 1 byte, the first at table byte 2\nthe second table entry is 65280 instead of an end mark"),
     ]
     for (at, byte, expected) in cases {
         let image = clean.clone()
         image[at] = byte
         assert faults(Volume.open(image)?) == expected
+    }
+}
+
+test "a volume that was not unmounted can still be changed" {
+    for (profile, state) in [("fat16:4", 37u64), ("fat32:34", 65)] {
+        let image = blank_image(profile)
+        image[state] = 1
+        assert faults(volume_of(image)?) == "the volume was not unmounted properly" && volume_of(image)?.is_sound()
+        change(mut image, volume_of(image)?.put("/A", b"a", .Add)?)
+        assert image[state] == 1 && faults(volume_of(image)?) == "the volume was not unmounted properly"
+    }
+    let marked = blank_image("fat32:34")
+    let g = Geometry.read(marked)?
+    for side in g.tables() { marked[g.table_sector(side) * 512 + 7] = 0x03 }
+    assert faults(volume_of(marked)?) == "the volume was not unmounted properly\nanother system noted errors while reading the disk"
+    assert volume_of(marked)?.is_sound()
+}
+
+test "sectors of any size are counted in their own size" {
+    for (bytes, sectors) in [(1024u64, 1440u64), (2048, 9000), (4096, 20_000)] {
+        let shape = Geometry { sector_bytes: bytes, sectors, table_sectors: 40, root: .Slots(512), ..BLANK_SHAPE }
+        let g = shape.settled()?
+        let image = Blank { plan: Plan { geometry: g.clone(), heads: 2, track: 9, drive: 0 } }.draft().image(g)
+        folder(mut image, "/logs")?
+        for i in 0..40 { put(mut image, "/logs/Entry number $i", Vec.filled(3000, i.to_u8()))? }
+        let volume = Volume.open(image)?
+        assert volume.faults.is_empty() && volume.geometry == g && volume.content(40) == Vec.filled(3000, 39u8)
+        let last = volume.spans()[volume.spans().len() - 1]
+        assert last.end() == sectors && volume.record_offset(0) == (1 + 80) * bytes
     }
 }
 

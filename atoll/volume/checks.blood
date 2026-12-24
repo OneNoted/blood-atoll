@@ -1,6 +1,6 @@
 namespace atoll
 
-priv fn check_tables(volume: [u8], table: Table, mut faults: Vec<Fault>) {
+priv fn check_tables(volume: [u8], table: Table, is_open: bool, mut faults: Vec<Fault>) {
     let g = table.geometry
     if g.mirrored {
         let a = Table.read(volume, g, .First)
@@ -15,7 +15,7 @@ priv fn check_tables(volume: [u8], table: Table, mut faults: Vec<Fault>) {
         .Fat32 => (0x800_0000, 0x400_0000),
     }
     let start = table.entry(1)
-    if start & closed != closed { note(mut faults, .Unclosed) }
+    if is_open || start & closed != closed { note(mut faults, .Unclosed) }
     if start & healthy != healthy { note(mut faults, .DiskErrors) }
     if start | closed | healthy < reserved + 8 { note(mut faults, .TableStart(start)) }
     let count: u64 = 0
@@ -31,7 +31,7 @@ priv fn check_tables(volume: [u8], table: Table, mut faults: Vec<Fault>) {
 
 priv fn check_reserved(volume: [u8], g: Geometry, usage: Usage, mut faults: Vec<Fault>) {
     if g.clusters < FAT32_CLUSTERS { note(mut faults, .FewClusters(g.clusters)) }
-    if g.backup is .Some(sector) && volume[sector * g.sector_bytes..][..BOOT] != volume[..BOOT] { note(mut faults, .BackupBoot(sector)) }
+    if g.backup is .Some(sector) && !is_copy(volume[..BOOT], volume[sector * g.sector_bytes..][..BOOT]) { note(mut faults, .BackupBoot(sector)) }
     let .Some(sector) = g.info else { return }
     let .Some(summary) = Summary.read(volume[sector * g.sector_bytes..]) else {
         note(mut faults, .Summary(sector))
@@ -39,6 +39,11 @@ priv fn check_reserved(volume: [u8], g: Geometry, usage: Usage, mut faults: Vec<
     }
     if summary.free is .Some(claimed) && claimed != usage.free { note(mut faults, .FreeCount { claimed, actual: usage.free }) }
     if summary.next is .Some(next) && !g.holds(next) { note(mut faults, .NextFree(next.id)) }
+}
+
+priv fn is_copy(boot: [u8], spare: [u8]) -> bool {
+    let state = Width.Fat32.state_at()
+    boot[..state] == spare[..state] && boot[state + 1..] == spare[state + 1..]
 }
 
 pub fn differences(a: [u8], b: [u8]) -> Option<(u64, u64)> {

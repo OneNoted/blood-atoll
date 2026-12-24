@@ -55,7 +55,9 @@ pub fn note(mut faults: Vec<Fault>, move fault: Fault) {
     if faults.len() < MOST_FAULTS { faults.push(fault) } else if faults.len() == MOST_FAULTS { faults.push(.More) }
 }
 
-pub fn Fault.is_harmless(fault: Fault) -> bool { fault is .FreeCount { .. } | .NextFree(_) | .BootLabel { .. } | .FewClusters(_) }
+pub fn Fault.is_harmless(fault: Fault) -> bool {
+    fault is .Unclosed | .DiskErrors | .FreeCount { .. } | .NextFree(_) | .BootLabel { .. } | .FewClusters(_)
+}
 
 impl std.Show for Fault {
     fn show(fault: Fault, mut out: str) {
@@ -65,8 +67,8 @@ impl std.Show for Fault {
             },
             .Media { boot, table } => out.push("the boot sector says media $boot, the allocation table starts with $table"),
             .TableStart(value) => out.push("the second table entry is $value instead of an end mark"),
-            .Unclosed => out.push("the volume was not closed properly"),
-            .DiskErrors => out.push("the volume is marked as having disk errors"),
+            .Unclosed => out.push("the volume was not unmounted properly"),
+            .DiskErrors => out.push("another system noted errors while reading the disk"),
             .BackupBoot(sector) => out.push("the backup boot sector $sector differs from the first one"),
             .Summary(sector) => out.push("sector $sector is not a valid FSInfo sector"),
             .FreeCount { claimed, actual } => out.push("FSInfo claims $claimed free clusters, the table has $actual"),

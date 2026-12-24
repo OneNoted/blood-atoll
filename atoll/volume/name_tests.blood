@@ -85,6 +85,12 @@ test "a first byte of 5 stands for E5" {
     assert ShortName.read(raw).fault() == .Some(.Byte(5))
 }
 
+test "a refusal shows the sign that is not allowed" {
+    let shown = [if (try chosen(text, [])).err() is .Some(cause) { "$cause" } else { "" } for text in ["who?", "a\x07b"]]
+    assert shown == ["the sign ? cannot be part of a name", "character 7 cannot be part of a name"]
+    assert (try Label.parse("ÉCOLE")).err() is .Some(cause) && "$cause" == "the sign É cannot be part of a name"
+}
+
 test "labels are upper case, at most eleven characters and never NO NAME" {
     assert Label.parse("abc 12")?.field == b"ABC 12     "
     for text in ["", " leading", "trailing ", "NO NAME", "BAD.NAME", "longer than eleven", "A/B", "A\nB", "ÉCOLE"] {

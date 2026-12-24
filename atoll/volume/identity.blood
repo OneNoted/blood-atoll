@@ -7,6 +7,7 @@ pub struct Identity {
     pub serial: Option<u32> = .None
     pub has_label: bool = false
     pub label: Option<Label> = .None
+    pub is_open: bool = false
 }
 
 priv const HAS_SERIAL: u8 = 0x28
@@ -14,17 +15,21 @@ pub const HAS_LABEL: u8 = 0x29
 
 pub fn Width.identity_at(width: Width) -> u64 { if width == .Fat32 { 66 } else { 38 } }
 
+pub fn Width.state_at(width: Width) -> u64 { width.identity_at() - 1 }
+
 pub fn Identity.read(boot: [u8], width: Width) -> Identity {
     let at = width.identity_at()
     let kind = boot[at]
+    let is_extended = kind == HAS_SERIAL || kind == HAS_LABEL
     let label = Label.read(boot[at + 5..])
     Identity {
         oem: printable(boot[3..11])
         heads: u16_at(boot, 26)
         track: u16_at(boot, 24)
-        serial: if kind == HAS_SERIAL || kind == HAS_LABEL { .Some(std.bytes.load_u32_le(boot, at + 1)) } else { .None }
+        serial: if is_extended { .Some(std.bytes.load_u32_le(boot, at + 1)) } else { .None }
         has_label: kind == HAS_LABEL
         label: if kind == HAS_LABEL && label != UNNAMED { .Some(label) } else { .None }
+        is_open: is_extended && boot[width.state_at()] & 1 != 0
     }
 }
 

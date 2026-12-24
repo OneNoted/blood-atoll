@@ -21,7 +21,7 @@ pub fn Volume.open_with(image: [u8], boot_at: u64, side: Side) -> Volume fails {
     let usage = table.usage()
     let identity = Identity.read(image[boot_at..], g.width)
     let faults: Vec<Fault> = []
-    check_tables(volume, table, mut faults)
+    check_tables(volume, table, identity.is_open, mut faults)
     if g.width == .Fat32 { check_reserved(volume, g, usage, mut faults) }
     let contents = Contents.walk(volume, table, mut faults)
     let boot = if identity.label is .Some(label) { label.text() } else { "" }
