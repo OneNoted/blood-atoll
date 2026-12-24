@@ -72,6 +72,24 @@ The [web page](https://onenoted.github.io/blood-atoll/) puts the spare one in pl
 
 `--boot 0` does the reverse and renews the spare from the first one. `--counts` counts the free clusters again and rewrites the FSInfo sector that holds the number.
 
+## The image is cut short
+
+If copying the medium stopped early, Atoll says how many bytes are missing and does not open the image:
+
+```console
+$ atoll info short.img
+atoll: short.img: not a FAT volume: the volume has 1474560 bytes, but only 1000000 are here
+```
+
+Fill a copy up with zeros, with the number from the message. The folders and all files that lie in the part you have can then be read:
+
+```sh
+cp short.img whole.img
+truncate -s 1474560 whole.img
+```
+
+`check` cannot see what is missing inside a file, so use `atoll extents` to find out whether a file reaches past the end of `short.img`.
+
 ## Clusters that belong to no file
 
 If a directory record is lost, the clusters of the file are still marked as used. `lost` follows such chains.
