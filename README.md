@@ -11,7 +11,7 @@ Open, edit, check and repair FAT disk images: floppies, SD cards and USB sticks 
 - **Get files off an old disk.** Drop the image on [the page](https://onenoted.github.io/blood-atoll/) and walk through its folders. Pictures, sounds and text open right there, and nothing is uploaded. In a script: `atoll get disk.img /DOCS/LETTER.TXT letter.txt`.
 - **Fill a disk for an emulator or a board.** Make an empty floppy, FAT16 or FAT32 image, add files, save it. [A manifest](docs/manifests.md) builds the same image every time, can pin a file to a sector and writes a C header that finds it.
 - **See where a file sits.** The map shows its clusters and the jumps between them. `atoll extents` prints them, and the [sector explorer](https://onenoted.github.io/blood-atoll/explore/) goes down to single bytes.
-- **Find damage and undo it.** `atoll check` names every problem, `atoll repair` writes the good copy of the allocation table over the bad one, `atoll reconnect` collects lost clusters. [How to go about it](docs/recovery.md).
+- **Find damage and undo it.** `atoll check` names every problem, `atoll repair` writes the good copy of the allocation table over the bad one, `atoll reconnect` collects lost clusters. A FAT32 card that has lost its first sector, the one your computer offers to format, opens with the spare copy of it. [How to go about it](docs/recovery.md).
 - **Move everything to another size.** `atoll repack old.img fat32:64 card.img` keeps names, dates and order, and `atoll compare` proves it.
 
 The image you open is never written to. Every change goes into a new file.

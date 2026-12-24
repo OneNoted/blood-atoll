@@ -121,7 +121,7 @@
       <dt>Fill a disk for an emulator or a board</dt>
       <dd>Make an empty floppy or FAT16 or FAT32 disk, drop files on it, save the image. On the command line, <code>atoll build</code> makes the same image from a list of files every time and can pin a file to a sector, so that a boot loader finds it without knowing what a folder is.</dd>
       <dt>Find out what is broken</dt>
-      <dd>Atoll names every fault: files cut off or crossed, clusters nobody owns, copies of the table that disagree. Where a good copy exists, it can put it back. It always works on a copy and never writes to the image you opened.</dd>
+      <dd>Atoll names every fault: files cut off or crossed, clusters nobody owns, copies of the table that disagree. Where a good copy exists, it can put it back. If your computer offers to format a FAT32 card, often only its first sector is gone, and this page opens the image with the spare one. It never writes to the file you opened.</dd>
       <dt>Move everything to another size</dt>
       <dd><code>atoll repack old.img fat32:64 card.img</code> carries all files to a new disk, each in one piece, with their names and dates.</dd>
       <dt>Look below the files</dt>
