@@ -44,4 +44,6 @@ test "a whole image is included without its empty sectors" {
     let full = blank_image("fat16:32")
     put(mut full, "/BIG", Vec.filled(MOST_EMBEDDED, 1u8))?
     assert refusal(try volume_of(full)?.snapshot(.Everything)) == "more than 16 MiB of content to include"
+    put(mut full, "/MORE", b"1")?
+    assert refusal(try volume_of(full)?.snapshot(.Files(["/BIG", "/MORE"]))) == "more than 16 MiB of content to include"
 }

@@ -22,6 +22,16 @@ test "every kind of difference is named" {
     assert differing(a, b, .Everything)?.contains("/D/time: attributes -----A and -H---A\n/D/time: creation time\n/D/time: modification time\n/D/time: access time")
 }
 
+test "the same long name can have another alias" {
+    let a = blank_image("floppy:720")
+    let b = a.clone()
+    put(mut a, "/A long name", [])?
+    put(mut b, "/A long nail", [])?
+    put(mut b, "/A long name", [])?
+    change(mut b, volume_of(b)?.remove("/A long nail")?)
+    assert differing(a, b, .Everything)? == "/A long name: alias ALONGN~1 and ALONGN~2" && differing(a, b, .Files)? == ""
+}
+
 test "a file and a folder of the same name are not compared further" {
     let a = blank_image("floppy:720")
     let b = a.clone()

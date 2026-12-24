@@ -187,6 +187,38 @@ test "the label lives in the boot sector, its copy and the root directory" {
     }
 }
 
+test "a label finds room in a full root directory, or says that there is none" {
+    let wide = blank_image("fat32:34")
+    for i in 0..16 { put(mut wide, "/X$i", [])? }
+    assert Volume.open(wide)?.contents.root.len() == 1
+    change(mut wide, volume_of(wide)?.identify(.Set(Label.parse("WAKE")?), .None)?)
+    let named = Volume.open(wide)?
+    assert named.faults.is_empty() && named.contents.label_text() == "WAKE" && named.contents.root.len() == 2
+    change(mut wide, volume_of(wide)?.identify(.Clear, .None)?)
+    assert Volume.open(wide)?.faults.is_empty() && Volume.open(wide)?.contents.entries.len() == 16
+    let full = blank_image("floppy:360")
+    for i in 0..112 { put(mut full, "/X$i", [])? }
+    assert refusal(try volume_of(full)?.identify(.Set(Label.parse("LATE")?), .None)) == "the root directory has only 112 slots"
+    full[38] = 0x28
+    assert refusal(try volume_of(full)?.identify(.Keep, .Some(1))).contains("no place for a label")
+}
+
+test "what lies behind the end of a folder does not come back" {
+    let image = blank_image("floppy:1440")
+    let stale = 19 * 512 + 32
+    let _ = std.slice.copy_from(mut image[stale..stale + 32], short_record("STALE      ", 32, 0, 0, 0))
+    assert Volume.open(image)?.contents.entries.is_empty()
+    put(mut image, "/NEW", [])?
+    assert paths(Volume.open(image)?) == "/NEW"
+}
+
+test "a folder has a largest size" {
+    let volume = blank_image("fat32:34")
+    let r = volume_of(volume)?.revise()?
+    let root = volume_of(volume)?.folder(.None)
+    assert refusal(try r.insert(mut root, "/log", Vec.filled(MOST_FOLDER + RECORD, 1u8))) == "/log cannot hold more than 65536 slots"
+}
+
 test "a damaged volume is read but not changed" {
     let image = blank_image("floppy:720")
     put(mut image, "/A", b"a")?
