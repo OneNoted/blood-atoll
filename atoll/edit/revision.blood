@@ -1,7 +1,6 @@
 namespace atoll
 
 pub struct Folder {
-    pub index: Option<u64>
     pub chain: Chain
     pub bytes: Vec<u8>
 }
@@ -51,7 +50,7 @@ pub fn Volume.free_name(volume: Volume, place: Place) -> Name fails { Error } {
 
 pub fn Volume.folder(volume: Volume, index: Option<u64>) -> Folder {
     let bytes = volume.contents.folder_bytes(volume.image, volume.geometry, index)
-    Folder { index, chain: volume.contents.chain_of(index).to_owned(), bytes }
+    Folder { chain: volume.contents.chain_of(index).to_owned(), bytes }
 }
 
 pub struct Revision {
@@ -109,7 +108,7 @@ priv fn Revision.extend(mut r: Revision, mut folder: Folder, path: str, bytes: u
     let g = r.geometry
     if folder.chain.is_empty() { fail .RootFull(g.root_slots()) }
     let clusters = g.clusters_for(bytes)
-    if clusters * g.cluster_bytes() > MOST_SLOTS * RECORD { fail .FolderFull(path.clone()) }
+    if clusters * g.cluster_bytes() > MOST_FOLDER { fail .FolderFull(path.clone()) }
     for run in r.allocate(clusters - folder.chain.len())?.runs { folder.chain.append(run) }
     r.table.connect(folder.chain)
     folder.bytes.resize_u8(clusters * g.cluster_bytes(), 0)
