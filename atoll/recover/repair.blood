@@ -91,6 +91,13 @@ pub fn boot_copies(image: [u8]) -> Vec<BootCopy> {
 
 priv fn read_copy(image: [u8], at: u64) -> BootCopy { BootCopy { at, reading: try Geometry.read(image[at..at + BOOT]) } }
 
+pub fn spare_boot(image: [u8]) -> Option<u64> {
+    for copy in boot_copies(image) {
+        if copy.at != 0 && copy.reading is .Ok(g) && g.backup == .Some(copy.at / g.sector_bytes) { return .Some(copy.at) }
+    }
+    .None
+}
+
 @derive(Copy, Eq)
 pub struct Drift { pub cluster: Cluster, pub first: Link, pub second: Link }
 

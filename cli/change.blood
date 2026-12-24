@@ -59,8 +59,11 @@ pub fn repair(disk: Disk, what: atoll.Repair, out: OutImage) needs { std.sys.Fs,
 }
 
 priv fn Disk.base(disk: Disk, image: [u8]) -> u64 fails { Fault } {
-    if disk.partition.is_some() { return disk.locate(image)?.start }
-    if (try atoll.locate(image, .None)) is .Ok(partition) { partition.start } else { 0 }
+    match (try atoll.locate(image, disk.partition)) {
+        .Ok(partition) => partition.start,
+        .Err(.Boot(_)) => 0,
+        .Err(cause) => fail .Volume { path: disk.image.clone(), cause: cause.clone() },
+    }
 }
 
 pub fn show_audit(disk: Disk) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
@@ -72,7 +75,8 @@ pub fn show_audit(disk: Disk) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { 
         match boot.reading {
             .Ok(g) => {
                 let spare = if g.backup is .Some(sector) { ", its copy at byte ${sector * g.sector_bytes}" } else { "" }
-                say("boot sector at byte ${boot.at}: ${g.width}, ${g.bytes()} bytes$spare")?
+                let missing = if g.bytes() > image.len() - base { ", but only ${image.len() - base} are here" } else { "" }
+                say("boot sector at byte ${boot.at}: ${g.width}, ${g.bytes()} bytes$missing$spare")?
             },
             .Err(cause) => { if boot.at == 0 { say("boot sector at byte 0: $cause")? } },
         }

@@ -37,6 +37,10 @@ test "each boot sector of FAT32 can save the other" {
     assert boot_copies(image)[0].reading.is_err() && boot_copies(image)[1].at == 3072 && boot_copies(image)[1].reading.is_ok()
     assert refusal(try repair(image, .Boot(6144))).starts_with("not a FAT volume")
     assert refusal(try repair(image, .Boot(std.u64.MAX))).contains("shorter")
+    assert spare_boot(image) == .Some(3072)
+    let moved = image.clone()
+    let _ = std.slice.copy_from(mut moved[6144..6144 + BOOT], clean[..BOOT])
+    assert refusal(try repair(moved, .Boot(6144))) == "the boot sector at byte 6144 does not say that its copy is there"
     change(mut image, repair(image, .Boot(3072))?)
     assert image == clean
     image[3072 + 3] = 'X'

@@ -3,6 +3,7 @@ namespace atoll.cli
 pub enum Fault {
     Usage(str)
     Volume { path: str, cause: atoll.Error }
+    Headless { path: str, cause: atoll.BootError, spare: u64 }
     Source { path: str, cause: SourceError }
     Io(std.sys.IoError)
 }
@@ -17,6 +18,9 @@ impl std.Show for Fault {
         match fault {
             .Usage(message) => out.push(message),
             .Volume { path, cause } => out.push("$path: $cause"),
+            .Headless { path, cause, spare } => {
+                out.push("$path: the boot sector cannot be used: $cause; there is a spare one, try atoll repair --boot $spare")
+            },
             .Source { path, cause } => {
                 out.push("$path ")
                 out.push(match cause {

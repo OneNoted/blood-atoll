@@ -199,6 +199,22 @@ test "damage is named, repaired and recovered" {
     }
 }
 
+test "a lost boot sector points to its spare" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert atoll_in("format fat32:34 good.img") == 0
+        let image = std.sys.Fs.read("good.img")?
+        std.sys.Fs.write("cut.img", image[..20_000_000].to_vec())?
+        std.slice.fill(mut image[..512], 0)
+        std.sys.Fs.write("bad.img", image)?
+        assert shown("check bad.img")? ==
+            "[2] bad.img: the boot sector cannot be used: no boot sector signature; there is a spare one, try atoll repair --boot 3072"
+        assert atoll_in("repair bad.img fixed.img --boot 3072") == 0 && std.sys.Fs.read("fixed.img")? == std.sys.Fs.read("good.img")?
+        assert shown("check cut.img")? == "[2] cut.img: not a FAT volume: the volume has 35651584 bytes, but only 20000000 are here"
+        assert shown("audit cut.img")?.starts_with("[1] boot sector at byte 0: FAT32, 35651584 bytes, but only 20000000 are here, its copy")
+        assert shown("map good.img --count 0")? == "[2] --count takes a number from 1 on"
+    }
+}
+
 test "partitions are listed, chosen and changed in place" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         prepare()?
@@ -222,6 +238,11 @@ test "partitions are listed, chosen and changed in place" {
         assert atoll_in("import next.img one.img -p 1") == 0 && atoll_in("import next.img two.img -p 2") == 0
         assert atoll_in("compare a.img one.img") == 0
         assert shown("compare a.img two.img")? == "[1] /START.BIN: only in the first image"
+        assert shown("compare disk.img next.img -p 2")? == "[1] /START.BIN: only in the first image"
+        assert atoll_in("compare disk.img next.img -p 1") == 0 && atoll_in("compare disk.img two.img -p 1") == 1
+        for command in ["repair disk.img --table 1", "audit disk.img", "compare disk.img next.img"] {
+            assert shown(command)? == "[2] disk.img: several partitions hold a FAT volume, choose partition 1 or 2"
+        }
     }
 }
 

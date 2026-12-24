@@ -138,6 +138,7 @@ pub fn get(opened: Opened, path: str, window: Window, out: Option<str>) needs { 
 pub fn show_map(volume: atoll.Volume, first: u64, count: Option<u64>) needs { std.sys.Stdio } fails { Fault } {
     let sectors = volume.geometry.sectors
     let end = if count is .Some(number) { first.saturating_add(number) } else { sectors }
+    if count == .Some(0) { fail .Usage("--count takes a number from 1 on") }
     if first >= end || end > sectors { fail .Usage("the volume has the sectors 0 to ${sectors - 1}") }
     let table = Table { columns: ["first", "last", "sectors", "kind", "file_byte", "bytes", "path"] }
     for whole in volume.spans() {

@@ -17,7 +17,7 @@ pub fn Disk.with<R>(disk: Disk, body: Opened -> R fails E) -> R needs { std.sys.
     let image = map.view_of()
     let partition = disk.locate(image)?
     let bytes = image[partition.start..partition.end()]
-    let volume = atoll.Volume.open(bytes) catch { cause => fail .Volume { path: disk.image.clone(), cause: .Boot(cause) } }
+    let volume = atoll.Volume.open(bytes) catch { cause => fail disk.refused(bytes, cause) }
     body(Opened { path: disk.image.clone(), image, base: partition.start, volume })?
 }
 
@@ -35,8 +35,23 @@ pub fn Disk.change(
     disk.with({ opened => out.save(opened.image, opened.base, opened.settled(plan(opened.volume))?)? })?
 }
 
+pub fn Disk.counterpart(disk: Disk, image: str) -> Disk needs { std.sys.Fs } fails { Fault } {
+    let map = map_image(image)?
+    defer { let _ = try map.close() }
+    let is_clear = (try atoll.locate(map.view_of(), .None)).is_ok()
+    Disk { image: image.clone(), partition: if is_clear { .None } else { disk.partition } }
+}
+
 pub fn Disk.locate(disk: Disk, image: [u8]) -> atoll.Partition fails { Fault } {
-    atoll.locate(image, disk.partition) catch { cause => fail .Volume { path: disk.image.clone(), cause } }
+    atoll.locate(image, disk.partition) catch {
+        atoll.Error.Boot(cause) => fail disk.refused(image, cause),
+        cause => fail .Volume { path: disk.image.clone(), cause },
+    }
+}
+
+priv fn Disk.refused(disk: Disk, bytes: [u8], cause: atoll.BootError) -> Fault {
+    let path = disk.image.clone()
+    if !(cause is .Truncated { .. }) && atoll.spare_boot(bytes) is .Some(spare) { .Headless { path, cause, spare } } else { .Volume { path, cause: .Boot(cause) } }
 }
 
 pub fn Opened.settled<T>(opened: Opened, move result: Result<T, atoll.Error>) -> T fails { Fault } {

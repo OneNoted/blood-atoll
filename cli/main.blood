@@ -43,7 +43,7 @@ priv fn run(command: Command) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { 
 }
 
 priv fn compare(disk: Disk, other: str, files: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
-    let second = Disk { image: other.clone(), partition: .None }
+    let second = disk.counterpart(other)?
     let scope: atoll.Scope = if files { .Files } else { .Everything }
     disk.with({ a => second.with({ b => show_comparison(a.volume, b.volume, scope)? })? })?
 }
