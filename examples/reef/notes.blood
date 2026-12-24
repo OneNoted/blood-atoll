@@ -1,0 +1,50 @@
+namespace reef
+
+pub const README: str = """
+    REEF 1996
+
+    An example disk for Atoll. The reef and everybody on it are made up.
+    examples/reef in the source computes the charts, the tides and the
+    soundings from a few sine waves and writes them to a 1.44 MB floppy.
+
+    Charts     two pictures of the atoll, as Windows bitmaps
+    Soundings  depths along the survey lines, as CSV
+    Tides      the height of the water for each hour of 1996, as CSV
+    Notes      the diary and a list of supplies
+    Sounds     the fog signal at the north passage
+    """
+
+pub const DIARY: str = """
+    12 March. Landed at first light. The passage is narrower than the old
+    chart says, and the current in it is stronger. We carried the echo
+    sounder over the reef on a door.
+
+    13 March. Tide gauge is up on the north islet. First survey line done
+    before the wind came. Terns on every post.
+
+    19 March. Twenty lines finished. The lagoon is flat and about thirty
+    metres deep, with coral heads that come up to a boat's keel without any
+    warning. I have started to mark them by hand.
+
+    2 April. The fog signal works. It also works at four in the morning.
+
+    21 June. Second visit. Two fence posts and one battery missing, the
+    gauge still running. It never missed an hour.
+
+    22 June. Drew the passage again, larger. Seventeen metres in the middle.
+
+    30 June. Out of disks, so the old drafts had to go. The new chart of the
+    whole atoll went where they had been. It fits, in pieces.
+
+    18 September. Last visit this year. The islet in the east has lost its
+    beach and the one beside it has two.
+    """
+
+pub const SUPPLIES: str = """
+    2  car batteries
+    1  echo sounder, with paper
+    1  door
+    4  boxes of disks (3 used)
+    12 kg rice
+    1  tern, uninvited
+    """

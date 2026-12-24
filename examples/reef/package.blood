@@ -1,0 +1,5 @@
+Package {
+    name: "reef"
+    entry: "reef.main"
+    deps: [Dep { name: "atoll" }]
+}

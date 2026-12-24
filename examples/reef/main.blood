@@ -1,0 +1,96 @@
+namespace reef
+
+priv const EMPTY: str = """
+    volume\tfloppy:1440\t--label=REEF 1996\t--id=19960312
+    time\t1996-03-12T06:40:00
+    file\treadme\t/README.TXT
+    dir\t/Charts
+    dir\t/Notes
+    dir\t/Soundings
+    dir\t/Tides
+    dir\t/Sounds
+    bad\t1730\t5
+    """
+
+priv const DRAFTS: [u64; 9] = [46, 31, 58, 24, 40, 35, 27, 33, 41]
+priv const WHOLE: View = View { left: -5.4, top: 5.4, step: 0.03, wide: 360, tall: 360 }
+priv const PASSAGE_VIEW: View = View { left: -2.4, top: 3.75, step: 0.008, wide: 240, tall: 160 }
+
+priv fn text(lines: str) -> Vec<u8> { std.bytes.of_str("$lines\n".replace("\n", "\r\n")) }
+
+priv struct Disk { image: Vec<u8> }
+
+priv fn Disk.put(mut disk: Disk, path: str, content: [u8], at: str) fails { atoll.Error } {
+    let volume = disk.volume()?
+    let draft = volume.put(path, content, .Add)?
+    draft.apply(mut disk.image)
+    disk.set(path, atoll.AttributeChange {}, at)?
+}
+
+priv fn Disk.set(mut disk: Disk, path: str, change: atoll.AttributeChange, at: str) fails { atoll.Error } {
+    let stamp = atoll.Stamp.parse(at) catch { _ => fail .BadStamp(at.clone()) }
+    let draft = disk.volume()?.set(path, change, .Some(stamp))?
+    draft.apply(mut disk.image)
+}
+
+priv fn Disk.remove(mut disk: Disk, path: str) fails { atoll.Error } {
+    let draft = disk.volume()?.remove(path)?
+    draft.apply(mut disk.image)
+}
+
+priv fn Disk.volume(disk: Disk) -> atoll.Volume fails { atoll.Error } {
+    atoll.Volume.open(disk.image) catch { cause => fail .Boot(cause) }
+}
+
+priv fn Disk.empty() -> Disk fails { atoll.Error } {
+    let manifest = atoll.Manifest.parse(EMPTY)?
+    let geometry = manifest.blank.plan.geometry
+    let contents = [if item.is_folder() { [] } else { text(README) } for item in manifest.items]
+    let sizes = [content.len() for content in contents]
+    Disk { image: manifest.place(sizes)?.draft(contents).image(geometry) }
+}
+
+priv fn Disk.add_draft(mut disk: Disk, number: u64) fails { atoll.Error } {
+    disk.put("/Notes/Draft $number", Vec.zeroed_u8(DRAFTS[number] * 512), "1996-03-20T21:10:00")?
+}
+
+priv fn build() -> Vec<u8> fails { atoll.Error } {
+    let disk = Disk.empty()?
+    disk.put("/Notes/Supplies.txt", text(SUPPLIES), "1996-03-12T06:55:10")?
+    disk.put("/Soundings/March.csv", soundings(20, 21), "1996-03-19T18:22:40")?
+    for month in 1..=12 {
+        disk.put("/Tides/1996-${two(month)}.csv", tides(month), "1996-03-20T20:0${month / 2}:00")?
+        if month <= DRAFTS.len() { disk.add_draft(month - 1)? }
+    }
+    disk.put("/Sounds/Fog signal.wav", fog_signal(), "1996-04-02T04:00:00")?
+    disk.put("/Soundings/June.csv", soundings(41, 20), "1996-06-22T17:45:00")?
+    let left = disk.volume()?.usage.free
+    disk.put("/Old backup", Vec.zeroed_u8(left * 512), "1996-06-29T12:00:00")?
+    for number in 0..DRAFTS.len() { disk.remove("/Notes/Draft $number")? }
+    disk.put("/Charts/Whole atoll.bmp", chart(WHOLE), "1996-06-30T09:15:30")?
+    disk.put("/Charts/North passage.bmp", chart(PASSAGE_VIEW), "1996-06-30T09:31:00")?
+    disk.remove("/Old backup")?
+    disk.put("/Soundings/September.csv", soundings(0, 20), "1996-09-18T16:05:20")?
+    disk.put("/Notes/Diary.txt", text(DIARY), "1996-09-18T19:20:00")?
+    let protect = atoll.AttributeChange.parse("+R") catch { _ => fail .BadAttributes("+R") }
+    disk.set("/README.TXT", protect, "1996-03-12T06:40:00")?
+    disk.image
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let words = std.os.args()
+    if words.len() != 1 {
+        std.sys.Stdio.eprintln("usage: reef IMAGE")
+        return 2
+    }
+    try {
+        std.sys.Fs.write_atomic(words[0], build()?)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 3,
+        cause => {
+            std.sys.Stdio.eprintln("reef: $cause")
+            1
+        },
+    }
+}
