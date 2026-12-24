@@ -1,0 +1,88 @@
+# Find and repair damage
+
+Work on a copy of the medium and keep the original. Atoll never writes to the image it reads, but only you can tell whether the repaired files hold what they should.
+
+## What is wrong
+
+`check` names every problem it finds and ends with status 1 if one of them matters.
+
+```console
+$ atoll check bad.img
+damage: the two allocation tables differ in 1 byte, the first at table byte 3
+damage: a table entry points nowhere: 3840 at cluster 2
+damage: /station is cut off after cluster 2, where the table holds no cluster of this volume
+3 problems in 3 files, 2 folders, 369 bytes
+```
+
+Lines that start with `note` are harmless, such as a free count that another system did not update. `list`, `get` and `view` work on a damaged volume, too, as far as a file can be followed. That may be enough to save what you need.
+
+You can make this image yourself. It is the [buoy example](manifests.md) with one byte of the first table set to zero:
+
+```sh
+atoll build examples/buoy/buoy.atoll buoy.img
+cp buoy.img bad.img
+printf '\0' | dd of=bad.img bs=1 seek=515 conv=notrunc
+```
+
+## The two tables disagree
+
+`audit` reads the volume once with each copy of the allocation table and lists the clusters where they differ.
+
+```console
+$ atoll audit bad.img
+boot sector at byte 0: FAT12, 1474560 bytes
+
+with allocation table 1
+damage: the two allocation tables differ in 1 byte, the first at table byte 3
+damage: a table entry points nowhere: 3840 at cluster 2
+damage: /station is cut off after cluster 2, where the table holds no cluster of this volume
+3 problems in 3 files, 2 folders, 369 bytes
+
+with allocation table 2
+damage: the two allocation tables differ in 1 byte, the first at table byte 3
+1 problem in 3 files, 2 folders, 369 bytes
+
+cluster  table_1         table_2
+      2  3840 (illegal)  end
+```
+
+Here the second table makes sense and the first does not, so the second one is the one to trust:
+
+```console
+$ atoll repair bad.img fixed.img --table 2
+fixed.img: a copy with 9216 bytes rewritten
+$ atoll check fixed.img
+sound: 3 files, 2 folders, 369 bytes
+```
+
+`repair` refuses if the trusted table leads to damage itself. If both tables make sense, Atoll cannot know which one is newer. Repair into two files and compare them.
+
+## The boot sector is gone
+
+Only FAT32 keeps a second boot sector, usually in sector 6. `audit` looks for it even if the first one cannot be read, and prints the byte where it starts.
+
+```sh
+atoll repair card.img fixed.img --boot 3072
+```
+
+`--boot 0` does the reverse and renews the spare from the first one. `--counts` counts the free clusters again and rewrites the FSInfo sector that holds the number.
+
+## Clusters that belong to no file
+
+If a directory record is lost, the clusters of the file are still marked as used. `lost` follows such chains.
+
+```console
+$ atoll lost lost.img
+cluster  sector  clusters  runs  bytes  start  end
+      2      33         1     1    512  whole  closed
+      3      34         1     1    512  whole  closed
+      4      35         1     1    512  whole  closed
+$ atoll rescue lost.img 2 cluster2.bin
+cluster2.bin: 512 bytes
+$ atoll reconnect lost.img /Found rejoined.img
+rejoined.img: a copy with 16896 bytes rewritten
+```
+
+`rescue` saves one chain to a file. `reconnect` puts all of them into a new folder, as read-only files named after their first cluster, such as `CL000002.CHK`. It does so only if every chain is whole. The real names and lengths are gone, so the end of each file can hold bytes that never belonged to it.
+
+To get this image, set byte 9760 of `buoy.img` to 229, the mark of a deleted entry.

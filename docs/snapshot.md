@@ -1,6 +1,8 @@
-# Snapshot schema atoll/2
+# Snapshot JSON
 
-`snapshot IMAGE [OUT]` writes one UTF-8 JSON object. All numbers are nonnegative integers. Offset and sector fields start at zero. Times use the original local FAT clock. A dash means no timestamp and `invalid` means a clock field failed validation.
+`atoll snapshot IMAGE [OUT]` writes one JSON object with everything about a volume. The page of `atoll view` contains the same object. The schema is called `atoll/2`.
+
+All numbers are nonnegative integers. Offsets and sectors start at zero. Times are in the local time of whatever wrote them, since FAT knows no time zones. A dash means that there is no time, `invalid` that the field holds none that exists.
 
 ## Volume
 
