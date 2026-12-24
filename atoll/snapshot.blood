@@ -78,7 +78,7 @@ pub struct SnapshotSpan {
 @derive(std.Json)
 pub struct Piece { pub start: u64, pub data: str }
 
-pub enum Inclusion { Nothing, Files(Vec<str>), Everything }
+pub enum Inclusion { Files(Vec<str>), Everything }
 
 pub const MOST_EMBEDDED: u64 = 16 << 20
 
@@ -189,11 +189,11 @@ priv fn Volume.pieces(volume: Volume) -> Vec<Piece> fails { Error } {
     pieces
 }
 
-priv fn is_zero(bytes: [u8]) -> bool {
+pub fn is_zero(bytes: [u8]) -> bool {
     let at: u64 = 0
-    while at < bytes.len() {
+    while at + 8 <= bytes.len() {
         if std.bytes.load_u64_le(bytes, at) != 0 { return false }
         at += 8
     }
-    true
+    bytes[at..].all { byte => byte == 0 }
 }

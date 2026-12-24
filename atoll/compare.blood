@@ -29,7 +29,10 @@ impl std.Show for Difference {
             .Content { path, at } => out.push("$path: different from byte $at on"),
             .Alias { path, first, second } => out.push("$path: alias $first and $second"),
             .Attributes { path, first, second } => out.push("$path: attributes $first and $second"),
-            .Time { path, moment } => out.push("$path: ${match moment { .Created => "creation", .Modified => "modification", .Accessed => "access" }} time"),
+            .Time { path, moment } => {
+                let name = match moment { .Created => "creation", .Modified => "modification", .Accessed => "access" }
+                out.push("$path: $name time")
+            },
         }
     }
 }
@@ -71,13 +74,14 @@ priv fn compare_entries(a: Volume, i: u64, b: Volume, j: u64, scope: Scope, mut 
         return
     }
     if x.record.size != y.record.size { found.push(.Size { path: path.clone(), first: x.record.size, second: y.record.size }) }
-    else if !x.is_folder() && differences(a.content(i), b.content(j)) is .Some(found_at) { found.push(.Content { path: path.clone(), at: found_at.1 }) }
+    else if !x.is_folder() {
+        if differences(a.content(i), b.content(j)) is .Some((_, at)) { found.push(.Content { path: path.clone(), at }) }
+    }
     if scope == .Files { return }
     let (first, second) = (x.record.short.text(), y.record.short.text())
     if first != second { found.push(.Alias { path: path.clone(), first, second }) }
-    if x.record.attributes.bits() != y.record.attributes.bits() {
-        found.push(.Attributes { path: path.clone(), first: attribute_text(x.record.attributes), second: attribute_text(y.record.attributes) })
-    }
+    let (before, after) = (attribute_text(x.record.attributes), attribute_text(y.record.attributes))
+    if before != after { found.push(.Attributes { path: path.clone(), first: before, second: after }) }
     if x.record.created != y.record.created { found.push(.Time { path: path.clone(), moment: .Created }) }
     if x.record.modified != y.record.modified { found.push(.Time { path: path.clone(), moment: .Modified }) }
     if x.record.accessed != y.record.accessed { found.push(.Time { path: path.clone(), moment: .Accessed }) }

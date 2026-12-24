@@ -61,7 +61,8 @@ pub fn Chain.window(chain: Chain, g: Geometry, from: u64, to: u64) -> Vec<Extent
         if whole.bytes == 0 || end <= from { continue }
         let logical = std.num.max(whole.logical, from)
         let bytes = end - logical
-        window.push(Extent { logical, at: whole.at + logical - whole.logical, clusters: g.clusters_for(logical % g.cluster_bytes() + bytes), bytes })
+        let clusters = g.clusters_for(logical % g.cluster_bytes() + bytes)
+        window.push(Extent { logical, at: whole.at + logical - whole.logical, clusters, bytes })
     }
     window
 }

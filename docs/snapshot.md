@@ -1,12 +1,12 @@
-# Snapshot schema atoll/1
+# Snapshot schema atoll/2
 
-`snapshot IMAGE OUT` writes one UTF-8 JSON object. The index is limited to 8 MiB before optional data. All numbers are nonnegative integers. Offset and sector fields start at zero. Times use the original local FAT clock. A dash means no timestamp and `invalid` means a clock field failed validation.
+`snapshot IMAGE [OUT]` writes one UTF-8 JSON object. All numbers are nonnegative integers. Offset and sector fields start at zero. Times use the original local FAT clock. A dash means no timestamp and `invalid` means a clock field failed validation.
 
 ## Volume
 
 | Key | Meaning |
 | --- | --- |
-| schema | Literal string `atoll/1` |
+| schema | Literal string `atoll/2` |
 | label, serial, oem | Root directory label, decimal volume ID or zero, printable boot OEM field |
 | bits, sectorBytes, sectors | FAT entry width and logical sector geometry |
 | sectorsPerCluster, clusters, dataStart | Allocation geometry and first data sector |
@@ -16,6 +16,7 @@
 | free, used, bad | Cluster counts, including the FAT32 root in used space |
 | files, directories, payload | Live counts excluding root and total file bytes |
 | fragmented | Number of allocated chains with multiple runs, including the root |
+| problems | What `check` finds, each with `text` and `harmless` |
 
 ## Entries
 
@@ -25,9 +26,9 @@
 
 ## Spans and optional data
 
-`spans` partitions the entire image in ascending physical order. Each span covers `count` sectors from `start`. The `kind` is one of reserved, fat1, fat2, root, dir, file, free, bad or tail. File and directory spans link to an entry through `owner`. Other spans use zero. For allocated chains including FAT32 root, `logical` is the first logical byte offset and `bytes` is the populated length, excluding final file slack. Other spans set both to zero.
+`spans` partitions the entire image in ascending physical order. Each span covers `count` sectors from `start`. The `kind` is one of reserved, fat1, fat2, root, dir, file, free, bad, lost or tail. Lost clusters are in use but belong to no file. File and directory spans link to an entry through `owner`. Other spans use zero. For allocated chains including FAT32 root, `logical` is the first logical byte offset and `bytes` is the populated length, excluding final file slack. Other spans set both to zero.
 
-Only one optional property may be present.
+Content is optional.
 
-* `payloads` maps decimal entry IDs to hexadecimal file contents. Absent IDs have no embedded data. Empty strings represent selected empty files.
-* `image` maps decimal sector numbers to hexadecimal sectors. A missing number is a complete zero sector. Any bytes in unallocated space and slack are included.
+* With `--include PATH`, an entry has `content`, its bytes in Base64. Other entries lack it.
+* With `--all`, `image` is an array of runs of sectors that are not empty. Each has the sector `start` and its `data` in Base64. Missing sectors are zero. Bytes in unallocated space and slack are included.

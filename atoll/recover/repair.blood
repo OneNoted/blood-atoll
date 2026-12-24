@@ -13,7 +13,9 @@ impl std.Show for RepairError {
             .NotTheSpare(at) => out.push("the boot sector at byte $at does not say that its copy is there"),
             .NothingLost => out.push("no lost chains to reconnect"),
             .NotLost(cluster) => out.push("no lost chain starts at cluster ${cluster.id}"),
-            .NotWhole(cluster) => out.push("the lost chain at cluster ${cluster.id} is not whole: it shares clusters, runs in a circle or is cut off"),
+            .NotWhole(cluster) => {
+                out.push("the lost chain at cluster ${cluster.id} is not whole: it shares clusters, runs in a circle or is cut off")
+            },
         }
     }
 }
@@ -96,6 +98,7 @@ pub fn Volume.drift(volume: Volume) -> Vec<Drift> {
     if !volume.geometry.mirrored { return [] }
     let a = Table.read(volume.image, volume.geometry, .First)
     let b = Table.read(volume.image, volume.geometry, .Second)
-    let clusters = [Cluster { id } for id in FIRST_CLUSTER.id..volume.geometry.clusters + FIRST_CLUSTER.id if a.entry(id) != b.entry(id)]
+    let end = volume.geometry.clusters + FIRST_CLUSTER.id
+    let clusters = [Cluster { id } for id in FIRST_CLUSTER.id..end if a.entry(id) != b.entry(id)]
     [Drift { cluster, first: a.link(cluster), second: b.link(cluster) } for cluster in clusters]
 }

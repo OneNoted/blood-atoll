@@ -29,7 +29,7 @@ pub fn survey(image: [u8], partition: u32) -> Survey {
         let place = atoll.locate(image, chosen(partition))?
         found.slot = place.slot
         found.start = place.start
-        found.volume = .Some(open(image[place.start..place.end()])?.snapshot(.Nothing)?)
+        found.volume = .Some(open(image[place.start..place.end()])?.snapshot(.Files([]))?)
     } catch { cause => { found.error = .Some("$cause") } }
     found
 }
@@ -131,7 +131,9 @@ pub fn format(mut image: [u8], request: [u8]) -> Outcome {
     if image.len() != plan.geometry.bytes() { return refused("the image needs ${plan.geometry.bytes()} bytes") }
     let blank = atoll.Blank { plan }
     if asked.label != "" { blank.label = .Some(atoll.Label.parse(asked.label) catch { cause => return refused("$cause") }) }
-    if asked.serial is .Some(text) { blank.serial = atoll.parse_serial(text) catch { atoll.BadSerial { .. } => return refused("a serial number has 8 hexadecimal digits") } }
+    if asked.serial is .Some(text) {
+        blank.serial = atoll.parse_serial(text) catch { atoll.BadSerial { .. } => return refused("a serial number has 8 hexadecimal digits") }
+    }
     std.slice.fill(mut image, 0)
     blank.draft().apply(mut image)
     Outcome { changed: image.len() }

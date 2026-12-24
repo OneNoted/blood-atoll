@@ -17,14 +17,34 @@ pub fn Disk.with<R>(disk: Disk, body: Opened -> R fails E) -> R needs { std.sys.
     body(Opened { path: disk.image.clone(), image, base: partition.start, volume })?
 }
 
+pub fn Disk.look(disk: Disk, body: Opened -> () fails E) needs { std.sys.Fs, std.sys.Stdio } fails { Fault, E } {
+    let is_sound = disk.with { opened =>
+        body(opened)?
+        opened.volume.is_sound()
+    }?
+    if !is_sound { std.sys.Stdio.eprintln("atoll: ${disk.image} is damaged, see atoll check") }
+}
+
+pub fn Disk.change(
+    disk: Disk, out: OutImage, plan: atoll.Volume -> Result<atoll.Draft, atoll.Error>,
+) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    disk.with({ opened => out.save(opened.image, opened.base, opened.settled(plan(opened.volume))?)? })?
+}
+
 pub fn Disk.locate(disk: Disk, image: [u8]) -> atoll.Partition fails { Fault } {
     atoll.locate(image, disk.partition) catch { cause => fail .Volume { path: disk.image.clone(), cause } }
 }
 
-pub fn Opened.entry(opened: Opened, path: str) -> u64 fails { Fault } {
-    opened.volume.entry(path) catch { cause => fail .Volume { path: opened.path.clone(), cause } }
+pub fn Opened.settled<T>(opened: Opened, move result: Result<T, atoll.Error>) -> T fails { Fault } {
+    match move result { .Ok(value) => value, .Err(cause) => fail .Volume { path: opened.path.clone(), cause } }
 }
 
-pub fn Opened.save(opened: Opened, out: OutImage, move result: Result<atoll.Draft, atoll.Error>) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
-    save_draft(out, opened.image, opened.base, opened.settled(move result)?)?
+pub fn Opened.entry(opened: Opened, path: str) -> u64 fails { Fault } { opened.settled(try opened.volume.entry(path))? }
+
+pub fn OutImage.save(out: OutImage, image: [u8], base: u64, draft: atoll.Draft) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let bytes: u64 = 0
+    for write in draft.writes { bytes += write.bytes.len() }
+    let .Some(path) = out.out else { return say("possible: would write $bytes bytes; name a new image to do it")? }
+    save_changed(path, image, base, draft)?
+    say("$path: wrote $bytes bytes over a copy")?
 }

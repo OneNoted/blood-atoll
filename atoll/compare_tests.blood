@@ -1,6 +1,8 @@
 namespace atoll
 
-priv fn differing(a: [u8], b: [u8], scope: Scope) -> str fails { Error } { std.text.join(["$difference" for difference in compare(volume_of(a)?, volume_of(b)?, scope)], "\n") }
+priv fn differing(a: [u8], b: [u8], scope: Scope) -> str fails { Error } {
+    std.text.join(["$difference" for difference in compare(volume_of(a)?, volume_of(b)?, scope)], "\n")
+}
 
 test "every kind of difference is named" {
     let a = blank_image("floppy:720")

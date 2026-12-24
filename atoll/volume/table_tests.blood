@@ -38,7 +38,8 @@ test "a file goes into the first gap that holds all of it" {
 }
 
 test "a file is split only when no gap is large enough" {
-    let holes = Chain { runs: [Run { first: Cluster { id: 3 }, count: 1 }, Run { first: Cluster { id: 10 }, count: 5 }, Run { first: Cluster { id: 21 }, count: 2 }] }
+    let holes = Chain {}
+    for (id, count) in [(3u64, 1u64), (10, 5), (21, 2)] { holes.append(Run { first: Cluster { id }, count }) }
     assert holes.claim(4)?.first() == .Some(Cluster { id: 10 })
     assert holes.claim(3)?.runs.len() == 3
     assert holes.claim(1)?.first() == .Some(Cluster { id: 22 })
@@ -73,6 +74,9 @@ test "extents follow a chain backwards and stop at the end of the file" {
 test "a window cuts the first and the last extent" {
     let g = sample(.Fat12, 30)
     let chain = Chain { runs: [Run { first: Cluster { id: 5 }, count: 1 }, Run { first: Cluster { id: 9 }, count: 2 }] }
-    assert chain.window(g, 501, 1025) == [Extent { logical: 501, at: 36 * 512 + 501, clusters: 1, bytes: 11 }, Extent { logical: 512, at: 40 * 512, clusters: 2, bytes: 513 }]
+    assert chain.window(g, 501, 1025) == [
+        Extent { logical: 501, at: 36 * 512 + 501, clusters: 1, bytes: 11 }
+        Extent { logical: 512, at: 40 * 512, clusters: 2, bytes: 513 }
+    ]
     assert chain.window(g, 1024, 1025) == [Extent { logical: 1024, at: 41 * 512, clusters: 1, bytes: 1 }]
 }

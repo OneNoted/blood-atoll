@@ -1,6 +1,6 @@
 namespace atoll.cli
 
-pub fn save_page(opened: Opened, contents: Contents, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+pub fn save_page(opened: Opened, contents: Included, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
     let page = page_of(opened.snapshot(contents)?)
     save_new(out, page)?
     say("$out: ${page.len()} bytes")?

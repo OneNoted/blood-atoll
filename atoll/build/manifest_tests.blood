@@ -5,12 +5,23 @@ priv fn placed(rows: str, sizes: [u64]) -> Placement fails { Error } { Manifest.
 priv fn trouble(rows: str, size: u64) -> str { refusal(try placed("volume\tfloppy:720\n$rows", Vec.filled(8, size))) }
 
 test "a manifest keeps sources, targets, times and geometry" {
-    let text = "volume\tfat16:32\t--align=4\t--label=Board A\r\ndir\t/log\r\n\ntime\t2024-01-30T00:01:03.07\nfile\tdocs/manual.txt\t/log/Field notes.txt\t+r-a\nbad\t5\t2\npin\t320\tdata blocks/test.bin\t/CFG.BIN\n"
+    let text = """
+        volume\tfat16:32\t--align=4\t--label=Board A\r
+        dir\t/log\r
+
+        time\t2024-01-30T00:01:03.07
+        file\tdocs/manual.txt\t/log/Field notes.txt\t+r-a
+        bad\t5\t2
+        pin\t320\tdata blocks/test.bin\t/CFG.BIN
+
+        """
     let manifest = Manifest.parse(text)?
-    assert manifest.blank.label == .Some(Label.parse("BOARD A")?) && manifest.blank.plan.geometry.reserved == 4 && manifest.items.len() == 3
+    assert manifest.blank.label == .Some(Label.parse("BOARD A")?) && manifest.blank.plan.geometry.reserved == 4
+    assert manifest.items.len() == 3
     let (folder, file, pinned) = (manifest.items[0].clone(), manifest.items[1].clone(), manifest.items[2].clone())
     assert folder.is_folder() && folder.stamp == EPOCH && folder.source().is_none()
-    assert file.line == 5 && file.stamp.centiseconds == 107 && attribute_text(file.attributes) == "R-----" && file.source() == .Some("docs/manual.txt")
+    assert file.line == 5 && file.stamp.centiseconds == 107 && attribute_text(file.attributes) == "R-----"
+    assert file.source() == .Some("docs/manual.txt")
     assert pinned.supply is .Pinned { source, sector } && source == "data blocks/test.bin" && sector == 320
     assert manifest.bad[0].run == Run { first: Cluster { id: 5 }, count: 2 }
 }
@@ -22,9 +33,16 @@ test "sources stay below the folder of the manifest" {
 }
 
 test "mistakes are reported with their line" {
-    assert refusal(try Manifest.parse("")).starts_with("line 1: ") && refusal(try Manifest.parse("file\ta\t/b")).starts_with("line 1: ")
-    for option in ["--label", "--label=", "--label=A.B", "--id=0", "--what=1", "--align=x"] { assert refusal(try Manifest.parse("volume\tfloppy:720\t$option")).starts_with("line 1: ") }
-    for row in ["pin\t0\ta\t/b", "dir\tfoo", "volume\tfloppy:720", "file\tA\t/b\t+r-r", "bad\t2\t0", "bogus", "time\t0000", "dir\t/x\t+R\tmore", "dir\t/a\x01b", "file\t/b"] {
+    assert refusal(try Manifest.parse("")).starts_with("line 1: ")
+    assert refusal(try Manifest.parse("file\ta\t/b")).starts_with("line 1: ")
+    for option in ["--label", "--label=", "--label=A.B", "--id=0", "--what=1", "--align=x"] {
+        assert refusal(try Manifest.parse("volume\tfloppy:720\t$option")).starts_with("line 1: ")
+    }
+    let rows = [
+        "pin\t0\ta\t/b", "dir\tfoo", "volume\tfloppy:720", "file\tA\t/b\t+r-r", "bad\t2\t0", "bogus", "time\t0000"
+        "dir\t/x\t+R\tmore", "dir\t/a\x01b", "file\t/b"
+    ]
+    for row in rows {
         assert trouble("\n$row", 1).starts_with("line 3: ")
     }
     assert trouble(std.text.repeat("dir\t/f\n", 4097), 0).contains("4096 files and folders")
@@ -40,7 +58,13 @@ test "folders come before their contents and names are taken once" {
 }
 
 test "slots count the label, the links and the long names" {
-    let text = "volume\tfloppy:720\t--label=BOOT\ndir\t/lib\nfile\td\t/lib/Device List.txt\nfile\td\t/lib/Device Table.txt\nfile\td\t/Device List.txt"
+    let text = """
+        volume\tfloppy:720\t--label=BOOT
+        dir\t/lib
+        file\td\t/lib/Device List.txt
+        file\td\t/lib/Device Table.txt
+        file\td\t/Device List.txt
+        """
     let plan = placed(text, [0, 0, 0, 0])?
     assert plan.root_slots == 5 && plan.placed[0].slots == 8
     assert plan.placed[2].name.short.field == b"DEVICE~2TXT" && plan.placed[3].name.short.field == b"DEVICE~1TXT"
@@ -59,7 +83,8 @@ test "pins and bad clusters are placed before everything else" {
 
 test "a pin starts a cluster, has content and lies on nothing else" {
     assert trouble("pin\t14\tx\t/X", 0).contains("outside the volume")
-    assert trouble("pin\t15\tx\t/X", 1) == "line 2: sector 15 does not start a cluster of the volume" && trouble("pin\t3\tx\t/X", 1).contains("sector 3")
+    assert trouble("pin\t15\tx\t/X", 1) == "line 2: sector 15 does not start a cluster of the volume"
+    assert trouble("pin\t3\tx\t/X", 1).contains("sector 3")
     assert trouble("pin\t1438\tx\t/X", 1025).contains("outside the volume")
     assert trouble("pin\t14\tx\t/X\npin\t16\ty\t/Y", 1025) == "line 3: cluster 3 is already taken"
     assert trouble("pin\t14\tx\t/X\nbad\t2\t1", 1) == "line 2: cluster 2 is already taken"
@@ -70,7 +95,15 @@ test "a pin starts a cluster, has content and lies on nothing else" {
 
 test "a built image reads back as the manifest describes it" {
     for profile in ["floppy:720", "fat16:4", "fat32:34"] {
-        let text = "volume\t$profile\t--label=PORT\ntime\t2024-01-02T03:04:05.67\ndir\t/lib\ndir\t/lib/ext\nfile\timage\t/lib/ext/Driver bundle.bin\t+R\nfile\tempty\t/none\nbad\t40\t9"
+        let text = """
+            volume\t$profile\t--label=PORT
+            time\t2024-01-02T03:04:05.67
+            dir\t/lib
+            dir\t/lib/ext
+            file\timage\t/lib/ext/Driver bundle.bin\t+R
+            file\tempty\t/none
+            bad\t40\t9
+            """
         let plan = placed(text, [0, 0, 60_000, 0])?
         let content = [(i % 253).to_u8() for i in 0u64..60_000]
         let image = plan.draft([[], [], content.clone(), []]).image(plan.table.geometry)
@@ -78,7 +111,8 @@ test "a built image reads back as the manifest describes it" {
         assert volume.faults.is_empty() && volume.contents.label_text() == "PORT" && volume.usage.bad == 9
         assert paths(volume) == "/lib /none /lib/ext /lib/ext/Driver bundle.bin"
         assert volume.content(3) == content && volume.contents.entries[3].record.first == .Some(Cluster { id: 49 })
-        assert volume.contents.entries[3].record.created.text(.Centisecond) == "2024-01-02T03:04:05.67" && volume.contents.entries[3].record.attributes.contains(.ReadOnly)
+        assert volume.contents.entries[3].record.created.text(.Centisecond) == "2024-01-02T03:04:05.67"
+        assert volume.contents.entries[3].record.attributes.contains(.ReadOnly)
     }
 }
 
@@ -87,5 +121,6 @@ test "the root of a FAT32 volume grows around what is pinned behind it" {
     for i in 0..16 { rows.push("file\tEMPTY\t/ITEM$i\n") }
     let sizes: Vec<u64> = Vec.filled(17, 8)
     let plan = placed(rows, sizes)?
-    assert plan.root_slots == 17 && plan.root.runs == [Run { first: Cluster { id: 2 }, count: 1 }, Run { first: Cluster { id: 6 }, count: 1 }]
+    assert plan.root_slots == 17
+    assert plan.root.runs == [Run { first: Cluster { id: 2 }, count: 1 }, Run { first: Cluster { id: 6 }, count: 1 }]
 }

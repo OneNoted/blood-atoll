@@ -10,7 +10,8 @@ pub fn map_image(path: str) -> std.ReadMap needs { std.sys.Fs } fails { Fault } 
     try {
         let fd = std.sys.Fs.open(path, .ReadNonBlock)?
         defer std.sys.Fs.close_quiet(move fd)
-        if std.sys.Fs.stat_fd(fd)?.kind is .File { std.sys.Fs.mmap_ro_fd(fd)? } else { fail .Source { path: path.clone(), cause: .NotAFile } }
+        if !(std.sys.Fs.stat_fd(fd)?.kind is .File) { fail .Source { path: path.clone(), cause: .NotAFile } }
+        std.sys.Fs.mmap_ro_fd(fd)?
     } catch {
         std.sys.IoError { kind, .. } => fail .Io(std.sys.IoError { kind, path: path.clone() }),
         fault => fail fault,
@@ -45,9 +46,20 @@ priv fn create(path: str, start: [u8], length: u64, base: u64, writes: [atoll.Wr
     let fd = std.sys.Fs.open(path, .CreateNew)?
     errdefer { let _ = try std.sys.Fs.remove(path) }
     defer std.sys.Fs.close(move fd)?
-    std.sys.Fs.write_all(fd, start)?
-    if length > start.len() { std.sys.Fs.truncate(fd, length)? }
+    std.sys.Fs.truncate(fd, length)?
+    write_filled_blocks(fd, start)?
     for write in writes { write_whole(fd, base + write.at, write.bytes)? }
+}
+
+priv const BLOCK: u64 = 1 << 16
+
+priv fn write_filled_blocks(fd: std.os.Fd, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at: u64 = 0
+    while at < bytes.len() {
+        let block = bytes[at..std.num.min(at + BLOCK, bytes.len())]
+        if !atoll.is_zero(block) { write_whole(fd, at, block)? }
+        at += BLOCK
+    }
 }
 
 priv fn write_whole(fd: std.os.Fd, at: u64, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {

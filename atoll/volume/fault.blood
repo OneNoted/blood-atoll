@@ -53,7 +53,9 @@ pub fn Fault.is_harmless(fault: Fault) -> bool { fault is .FreeCount { .. } | .N
 impl std.Show for Fault {
     fn show(fault: Fault, mut out: str) {
         match fault {
-            .Tables { bytes, first } => out.push("the two allocation tables differ in ${counted(bytes, "byte")}, the first at table byte $first"),
+            .Tables { bytes, first } => {
+                out.push("the two allocation tables differ in ${counted(bytes, "byte")}, the first at table byte $first")
+            },
             .Media { boot, table } => out.push("the boot sector says media $boot, the allocation table starts with $table"),
             .TableStart(value) => out.push("the second table entry is $value instead of an end mark"),
             .Unclosed => out.push("the volume was not closed properly"),
@@ -64,7 +66,10 @@ impl std.Show for Fault {
             .NextFree(cluster) => out.push("FSInfo points at cluster $cluster, which is outside the volume"),
             .BootLabel { boot, root } => out.push("the boot sector is labelled \"$boot\", the root directory \"$root\""),
             .FewClusters(clusters) => out.push("$clusters clusters are fewer than FAT32 should have; some systems read this as FAT16"),
-            .IllegalLinks { count, first, value } => out.push("${if count == 1 { "a table entry points" } else { "$count table entries point" }} nowhere: $value at cluster ${first.id}"),
+            .IllegalLinks { count, first, value } => {
+                out.push(if count == 1 { "a table entry points" } else { "$count table entries point" })
+                out.push(" nowhere: $value at cluster ${first.id}")
+            },
             .Record { folder, slot, problem } => out.push("$folder slot $slot: $problem"),
             .FolderLinks(path) => out.push("$path: its . and .. entries do not match"),
             .Chain { path, problem } => out.push("$path $problem"),
@@ -72,7 +77,9 @@ impl std.Show for Fault {
             .Deep(path) => out.push("$path is too deep to look into"),
             .Oversized(path) => out.push("$path has more than $MOST_SLOTS slots"),
             .Crowded => out.push("more than $MOST_ENTRIES files and folders, the rest is left out"),
-            .Lost { clusters, first } => out.push("${counted(clusters, "cluster")} in use without belonging to anything, from ${first.id} on"),
+            .Lost { clusters, first } => {
+                out.push("${counted(clusters, "cluster")} in use without belonging to anything, from ${first.id} on")
+            },
         }
     }
 }

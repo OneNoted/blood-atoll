@@ -24,14 +24,16 @@ pub fn Volume.pack(volume: Volume, plan: Plan) -> Packing fails { Error } {
         children[if entries[i].parent is .Some(parent) { parent + 1 } else { 0 }].push(i)
     }
     if g.root is .Slots(most) && root_slots > most { fail .RootFull(most) }
-    let root = Run { first: FIRST_CLUSTER, count: if g.width == .Fat32 { std.num.max(g.clusters_for(root_slots * RECORD), 1) } else { 0 } }
+    let root_clusters = if g.width == .Fat32 { std.num.max(g.clusters_for(root_slots * RECORD), 1) } else { 0 }
+    let root = Run { first: FIRST_CLUSTER, count: root_clusters }
     let packing = Packing { plan: plan.clone(), root, root_slots, runs: [], used: root.count, folder_bytes: 0, slack: 0, children }
     for i in 0..entries.len() {
         let is_folder = entries[i].is_folder()
         let bytes = if is_folder { slots[i] * RECORD } else { entries[i].record.size }
         let count = g.clusters_for(bytes)
         if is_folder { packing.folder_bytes += count * g.cluster_bytes() } else { packing.slack += count * g.cluster_bytes() - bytes }
-        packing.runs.push(if count == 0 { .None } else { .Some(Run { first: Cluster { id: FIRST_CLUSTER.id + packing.used }, count }) })
+        let first = Cluster { id: FIRST_CLUSTER.id + packing.used }
+        packing.runs.push(if count == 0 { .None } else { .Some(Run { first, count }) })
         packing.used += count
     }
     let room = g.end() - FIRST_CLUSTER.id

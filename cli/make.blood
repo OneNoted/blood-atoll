@@ -62,7 +62,8 @@ pub fn build(file: ManifestFile, out: OutImage) needs { std.sys.Fs, std.sys.Stdi
         let chain = job.placement.placed[i].chain
         let kind = match item.supply { .Folder => "dir", .File(_) => "file", .Pinned { .. } => "pin" }
         let sector = if chain.first() is .Some(first) { "${g.sector_of(first)}" } else { "-" }
-        table.rows.push(["${item.line}", kind, sector, "${chain.len()}", "${chain.runs.len()}", "${job.contents[i].len()}", item.path.clone()])
+        let (clusters, runs, bytes) = ("${chain.len()}", "${chain.runs.len()}", "${job.contents[i].len()}")
+        table.rows.push(["${item.line}", kind, sector, clusters, runs, bytes, item.path.clone()])
     }
     say("")?
     table.show()?
@@ -83,7 +84,8 @@ pub fn verify(file: ManifestFile, image: str) -> u8 needs { std.sys.Fs, std.sys.
         say("$image matches in all ${g.bytes()} bytes")?
         return 0
     }
-    say("$image differs in ${atoll.counted(count, "byte")}, the first at byte $at, sector ${at / g.sector_bytes}: ${expected[at]} expected, ${map.view_of()[at]} found")?
+    let place = "the first at byte $at, sector ${at / g.sector_bytes}"
+    say("$image differs in ${atoll.counted(count, "byte")}, $place: ${expected[at]} expected, ${map.view_of()[at]} found")?
     1
 }
 
@@ -103,7 +105,8 @@ pub fn repack(opened: Opened, shape: Shape, out: OutImage) needs { std.sys.Fs, s
     let free = g.clusters - packing.used
     say("")?
     say("content   ${content_text(opened.volume)}")?
-    say("used      ${packing.used * g.cluster_bytes()} bytes in ${atoll.counted(packing.used, "cluster")}, ${packing.slack} bytes at the ends of files")?
+    let used = atoll.counted(packing.used, "cluster")
+    say("used      ${packing.used * g.cluster_bytes()} bytes in $used, ${packing.slack} bytes at the ends of files")?
     say("free      ${free * g.cluster_bytes()} bytes in ${atoll.counted(free, "cluster")}")?
     if out.out is .Some(path) { save_blank(path, g.bytes(), opened.volume.repack(packing))? }
 }

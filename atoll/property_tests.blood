@@ -1,7 +1,9 @@
 namespace atoll
 
 priv const PROFILES: [str; 4] = ["floppy:360", "floppy:1440", "fat16:4", "fat32:34"]
-priv const NAMES: [str; 10] = ["/a", "/A long name.text", "/b.txt", "/dir", "/dir/x", "/dir/Ünïcode 🌴", "/dir/sub", "/dir/sub/y", "/Other folder", "/Other folder/z.bin"]
+priv const NAMES: [str; 10] = [
+    "/a", "/A long name.text", "/b.txt", "/dir", "/dir/x", "/dir/Ünïcode 🌴", "/dir/sub", "/dir/sub/y", "/Other folder", "/Other folder/z.bin",
+]
 
 pub struct Model {
     pub folders: std.BTreeSet<str>
@@ -126,7 +128,7 @@ priv fn endures(image: [u8]) -> bool {
         if span.start != at || span.sectors == 0 { return false }
         at = span.end()
     }
-    let _ = std.json.encode((try volume.snapshot(.Nothing)).ok())
+    let _ = std.json.encode((try volume.snapshot(.Files([]))).ok())
     let _ = volume.lost_chains()
     let _ = volume.fragmentation()
     let _ = compare(volume, volume, .Everything)

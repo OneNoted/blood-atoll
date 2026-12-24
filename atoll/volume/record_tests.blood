@@ -59,6 +59,7 @@ test "a new folder points at itself and at its parent" {
     let raw: Vec<u8> = []
     push_links(mut raw, Cluster { id: 66_001 }, .Some(Cluster { id: 80_003 }), EPOCH, .Fat32)
     assert raw.len() == 64 && links_agree(raw, Cluster { id: 66_001 }, .Some(Cluster { id: 80_003 }), .Fat32)
-    assert !links_agree(raw, Cluster { id: 66_001 }, .None, .Fat32) && !links_agree(raw, Cluster { id: 465 }, .Some(Cluster { id: 80_003 }), .Fat32)
+    assert !links_agree(raw, Cluster { id: 66_001 }, .None, .Fat32)
+    assert !links_agree(raw, Cluster { id: 465 }, .Some(Cluster { id: 80_003 }), .Fat32)
     assert !links_agree(raw[..32], Cluster { id: 66_001 }, .Some(Cluster { id: 80_003 }), .Fat32)
 }

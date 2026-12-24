@@ -68,7 +68,11 @@ priv fn check_tables(volume: [u8], table: Table, mut faults: Vec<Fault>) {
     }
     let reserved = g.width.reserved_from()
     if table.entry(0) != reserved - 0xf0 + g.media.to_u64() { faults.push(.Media { boot: g.media, table: table.entry(0) }) }
-    let (closed, healthy): (u64, u64) = match g.width { .Fat12 => (0, 0), .Fat16 => (0x8000, 0x4000), .Fat32 => (0x800_0000, 0x400_0000) }
+    let (closed, healthy): (u64, u64) = match g.width {
+        .Fat12 => (0, 0),
+        .Fat16 => (0x8000, 0x4000),
+        .Fat32 => (0x800_0000, 0x400_0000),
+    }
     let start = table.entry(1)
     if start & closed != closed { faults.push(.Unclosed) }
     if start & healthy != healthy { faults.push(.DiskErrors) }
@@ -131,7 +135,8 @@ pub fn Contents.walk(volume: [u8], table: Table, mut faults: Vec<Fault>) -> Cont
     contents.list(volume, table, .None, mut faults)
     let at: u64 = 0
     while at < contents.entries.len() {
-        if contents.entries[at].is_folder() && !contents.entries[at].chain.is_empty() { contents.list(volume, table, .Some(at), mut faults) }
+        let entry = contents.entries[at]
+        if entry.is_folder() && !entry.chain.is_empty() { contents.list(volume, table, .Some(at), mut faults) }
         at += 1
     }
     contents
@@ -145,7 +150,8 @@ priv fn Contents.list(mut c: Contents, volume: [u8], table: Table, folder: Optio
     let depth: u64 = 1
     if folder is .Some(index) {
         depth = c.entries[index].depth + 1
-        if !links_agree(bytes, c.entries[index].chain.runs[0].first, c.parent_link(index), g.width) { faults.push(.FolderLinks(path.clone())) }
+        let own = c.entries[index].chain.runs[0].first
+        if !links_agree(bytes, own, c.parent_link(index), g.width) { faults.push(.FolderLinks(path.clone())) }
         start = if bytes.len() >= 2 * RECORD && bytes[0] == '.' && bytes[RECORD] == '.' { 2 } else { 0 }
     }
     if bytes.len() > MOST_SLOTS * RECORD {
@@ -157,7 +163,8 @@ priv fn Contents.list(mut c: Contents, volume: [u8], table: Table, folder: Optio
         faults.push(.Deep(move path))
         return
     }
-    for (slot, problem) in listing.faults { faults.push(.Record { folder: if path == "" { "/" } else { path.clone() }, slot, problem }) }
+    let shown = if path == "" { "/" } else { path.clone() }
+    for (slot, problem) in listing.faults { faults.push(.Record { folder: shown.clone(), slot, problem }) }
     if folder.is_none() { c.label = listing.label }
     else if listing.label is .Some(label) { faults.push(.Record { folder: path.clone(), slot: label.slot, problem: .Label }) }
     let names: std.BTreeSet<str> = std.BTreeSet.new()
@@ -224,7 +231,9 @@ pub fn Contents.is_owned(c: Contents, cluster: Cluster) -> bool { c.owners[clust
 
 pub fn Contents.label_text(c: Contents) -> str { if c.label is .Some(root) { root.label.text() } else { "" } }
 
-pub fn Contents.path_of(c: Contents, folder: Option<u64>) -> str { if folder is .Some(index) { c.entries[index].path.clone() } else { "" } }
+pub fn Contents.path_of(c: Contents, folder: Option<u64>) -> str {
+    if folder is .Some(index) { c.entries[index].path.clone() } else { "" }
+}
 
 pub fn Contents.parent_link(c: Contents, index: u64) -> Option<Cluster> { c.entries[c.entries[index].parent?].record.first }
 

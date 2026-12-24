@@ -22,7 +22,9 @@ test "names that fit into 8.3 need no long name" {
 }
 
 test "everything else gets a long name and a numbered alias" {
-    for text in ["A/_", "x.aBC", "Notes.txt", "one.blood", "123456789", "A..B", ".bin", "HI B"] { assert ShortName.exact(text).is_none() }
+    for text in ["A/_", "x.aBC", "Notes.txt", "one.blood", "123456789", "A..B", ".bin", "HI B"] {
+        assert ShortName.exact(text).is_none()
+    }
     let name = chosen("ReadMe.md", [])?
     assert name.long == .Some("ReadMe.md") && name.short.field == b"README~1MD "
     let taken = ["REPORT~$i.TXT" for i in 1..10]
@@ -56,7 +58,10 @@ test "the parts of a long name lie as DOS expects them" {
 
 test "damage to a long name is found" {
     let short = ShortName { field: b"GARDEN~1TXT" }
-    for (at, byte, expected) in [(0u64, 2u8, NameError.Sequence), (26, 5, .Sequence), (13, 0, .Checksum), (9, 0, .Padding), (2, 216, .Surrogate), (2, 220, .Surrogate)] {
+    let cases: Vec<(u64, u8, NameError)> = [
+        (0, 2, .Sequence), (26, 5, .Sequence), (13, 0, .Checksum), (9, 0, .Padding), (2, 216, .Surrogate), (2, 220, .Surrogate)
+    ]
+    for (at, byte, expected) in cases {
         let parts: Vec<u8> = []
         Name { short, long: .Some("garden notes.txt") }.push_parts(mut parts)
         parts[at] = byte
@@ -82,5 +87,7 @@ test "a first byte of 5 stands for E5" {
 
 test "labels are upper case, at most eleven characters and never NO NAME" {
     assert Label.parse("abc 12")?.field == b"ABC 12     "
-    for text in ["", " leading", "trailing ", "NO NAME", "BAD.NAME", "longer than eleven", "A/B", "A\nB", "ÉCOLE"] { assert (try Label.parse(text)).is_err() }
+    for text in ["", " leading", "trailing ", "NO NAME", "BAD.NAME", "longer than eleven", "A/B", "A\nB", "ÉCOLE"] {
+        assert (try Label.parse(text)).is_err()
+    }
 }

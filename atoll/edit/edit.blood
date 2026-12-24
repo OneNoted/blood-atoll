@@ -29,7 +29,8 @@ pub fn Volume.make_folder(volume: Volume, path: str) -> Draft fails { Error } {
     push_links(mut links, first, volume.link_to(place.folder), EPOCH, r.geometry.width)
     links.resize_u8(r.geometry.cluster_bytes(), 0)
     r.draft.fill(r.geometry, chain, links)
-    r.enter(volume, place.folder, path, NewRecord { name: volume.free_name(place)?, attributes: std.Flags8.of(.Folder), first: .Some(first) })?
+    let name = volume.free_name(place)?
+    r.enter(volume, place.folder, path, NewRecord { name, attributes: std.Flags8.of(.Folder), first: .Some(first) })?
     r.finish(volume)
 }
 

@@ -23,8 +23,10 @@ pub fn Volume.require_but(volume: Volume, accepts: Fault -> bool) fails { Error 
 
 pub fn Volume.entry(volume: Volume, path: str) -> u64 fails { Error } { volume.find(path) ?? fail .Missing(path.clone()) }
 
+pub fn is_full_path(path: str) -> bool { path.starts_with("/") && !path.ends_with("/") && !path.contains("//") }
+
 pub fn Volume.place(volume: Volume, path: str) -> Place fails { Error } {
-    if !path.starts_with("/") || path.ends_with("/") || path.contains("//") { fail .Path(path.clone()) }
+    if !is_full_path(path) { fail .Path(path.clone()) }
     let split = path.rfind("/") ?? 0
     let name = path[split + 1..].clone()
     if split == 0 { return Place { folder: .None, name } }
@@ -124,7 +126,8 @@ pub fn Folder.erase(mut folder: Folder, record: Record) {
 
 pub fn Revision.save(mut r: Revision, move folder: Folder) {
     let g = r.geometry
-    if folder.chain.is_empty() { r.draft.write(g.root_sector() * g.sector_bytes, folder.bytes) } else { r.draft.fill(g, folder.chain, folder.bytes) }
+    if !folder.chain.is_empty() { return r.draft.fill(g, folder.chain, folder.bytes) }
+    r.draft.write(g.root_sector() * g.sector_bytes, folder.bytes)
 }
 
 pub fn Revision.finish(move r: Revision, volume: Volume) -> Draft {

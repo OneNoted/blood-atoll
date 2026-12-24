@@ -2,7 +2,9 @@ namespace atoll
 
 priv fn planned(profile: str, tuning: Tuning) -> Geometry fails { ProfileError } { Profile.parse(profile)?.plan(tuning)?.geometry }
 
-priv fn rejected(profile: str, tuning: Tuning) -> str { if (try planned(profile, tuning)).err() is .Some(cause) { "$cause" } else { "" } }
+priv fn rejected(profile: str, tuning: Tuning) -> str {
+    if (try planned(profile, tuning)).err() is .Some(cause) { "$cause" } else { "" }
+}
 
 test "floppies match the disks they are named after" {
     for (kib, tables, data) in [(360u64, 2u64, 12u64), (720, 3, 14), (1200, 7, 29), (1440, 9, 33), (2880, 9, 33)] {
@@ -41,9 +43,13 @@ test "a profile that cannot be made says why" {
     assert rejected("fat16:100", Tuning { slots: .Some(32) }).contains("multiple of 128 slots")
     assert rejected("fat16:8", Tuning { align: .Some(3) }) == "3 is no alignment: use 1, 2, 4, 8, 16 or 32 sectors"
     assert rejected("fat16:8", Tuning { cluster_bytes: .Some(1000) }).contains("1000 is no cluster size")
-    assert rejected("fat16:3", Tuning {}) == "a FAT16 volume has 4 to 2047 MiB" && rejected("floppy:100", Tuning {}).contains("360, 720")
-    assert rejected("floppy:1440", Tuning { align: .Some(1) }) == "the layout of a floppy is fixed" && rejected("fat32:34", Tuning { slots: .Some(512) }).contains("no slots")
-    for text in ["", "floppy", "fat16:", "fat16:-1", "fat16:42949672960000000000", "ntfs:4", "floppy:1440:2"] { assert rejected(text, Tuning {}) == "a volume is floppy:KIB, fat16:MIB or fat32:MIB" }
+    assert rejected("fat16:3", Tuning {}) == "a FAT16 volume has 4 to 2047 MiB"
+    assert rejected("floppy:100", Tuning {}).contains("360, 720")
+    assert rejected("floppy:1440", Tuning { align: .Some(1) }) == "the layout of a floppy is fixed"
+    assert rejected("fat32:34", Tuning { slots: .Some(512) }).contains("no slots")
+    for text in ["", "floppy", "fat16:", "fat16:-1", "fat16:42949672960000000000", "ntfs:4", "floppy:1440:2"] {
+        assert rejected(text, Tuning {}) == "a volume is floppy:KIB, fat16:MIB or fat32:MIB"
+    }
 }
 
 test "a blank image is sound and nearly empty of writes" {

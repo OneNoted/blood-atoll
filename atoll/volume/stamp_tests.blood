@@ -6,7 +6,8 @@ test "creation keeps hundredths, modification every other second" {
     let raw = short_record("TIME    TXT", 32, 24, 4, 12)
     put_stamp(mut raw, 0, stamp)
     let record = Listing.read(raw, .Fat12, 0).records[0].clone()
-    assert record.created == stamp && record.modified.text(.Second) == "2000-02-29T23:59:58" && record.accessed.text(.Day) == "2000-02-29"
+    assert record.created == stamp && record.modified.text(.Second) == "2000-02-29T23:59:58"
+    assert record.accessed.text(.Day) == "2000-02-29"
     assert raw[12] == 24 && raw[26] == 4 && raw[28] == 12
 }
 
@@ -30,5 +31,7 @@ test "attribute changes touch only the letters they name" {
     let change = AttributeChange.parse("+hs-a")?
     assert attribute_text(change.apply(std.Flags8.from_bits_truncate(48))) == "-HS-D-"
     assert attribute_text(std.Flags8.all()) == "RHSVDA"
-    for text in ["", "R", "RH", "+", "++H", "-r+", "-R+r", "+D", "-V", "-s+A-S", "+A,B"] { assert (try AttributeChange.parse(text)).is_err() }
+    for text in ["", "R", "RH", "+", "++H", "-r+", "-R+r", "+D", "-V", "-s+A-S", "+A,B"] {
+        assert (try AttributeChange.parse(text)).is_err()
+    }
 }

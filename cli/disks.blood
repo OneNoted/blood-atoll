@@ -11,14 +11,22 @@ pub fn show_volumes(image: str) needs { std.sys.Fs, std.sys.Stdio } fails { Faul
     }
     let table = Table { columns: ["partition", "type", "active", "start", "bytes", "content"] }
     for partition in found {
-        let content = match (try atoll.Volume.open(bytes[partition.start..partition.end()])) {
-            .Ok(volume) => "${volume.geometry.width}, ${if volume.is_sound() { "sound" } else { "damaged" }}, ${content_text(volume)}",
-            .Err(cause) => if partition.is_fat() { "$cause" } else { "not FAT" },
-        }
         let kind = if partition.slot == 0 { "-" } else { std.text.fmt_hex_u64(partition.kind.to_u64(), 2) }
-        table.rows.push(["${partition.slot}", kind, if partition.is_active { "yes" } else { "no" }, "${partition.start}", "${partition.bytes}", content])
+        let active = if partition.is_active { "yes" } else { "no" }
+        let content = partition_text(partition, bytes)
+        table.rows.push(["${partition.slot}", kind, active, "${partition.start}", "${partition.bytes}", content])
     }
     table.show()?
+}
+
+priv fn partition_text(partition: atoll.Partition, image: [u8]) -> str {
+    match (try atoll.Volume.open(image[partition.start..partition.end()])) {
+        .Ok(volume) => {
+            let health = if volume.is_sound() { "sound" } else { "damaged" }
+            "${volume.geometry.width}, $health, ${content_text(volume)}"
+        },
+        .Err(cause) => if partition.is_fat() { "$cause" } else { "not FAT" },
+    }
 }
 
 pub fn import(opened: Opened, out: str) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
@@ -26,12 +34,12 @@ pub fn import(opened: Opened, out: str) needs { std.sys.Fs, std.sys.Stdio } fail
     say("$out: ${layout_text(opened.volume.geometry)}")?
 }
 
-pub fn Opened.snapshot(opened: Opened, contents: Contents) -> str fails { Fault } {
-    let inclusion: atoll.Inclusion = if contents.all { .Everything } else if contents.include.is_empty() { .Nothing } else { .Files(contents.include.clone()) }
+pub fn Opened.snapshot(opened: Opened, contents: Included) -> str fails { Fault } {
+    let inclusion: atoll.Inclusion = if contents.all { .Everything } else { .Files(contents.include.clone()) }
     std.json.encode(opened.settled(try opened.volume.snapshot(inclusion))?)
 }
 
-pub fn save_snapshot(opened: Opened, contents: Contents, out: Option<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
+pub fn save_snapshot(opened: Opened, contents: Included, out: Option<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
     let json = opened.snapshot(contents)?
     let .Some(path) = out else { return say(json)? }
     save_new(path, json)?

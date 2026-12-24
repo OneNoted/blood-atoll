@@ -35,7 +35,13 @@ pub fn AttributeChange.parse(text: str) -> AttributeChange fails { BadAttributes
             continue
         }
         let .Some(sets) = sign else { fail BadAttributes {} }
-        let flag: Attribute = match byte { 'R' => .ReadOnly, 'H' => .Hidden, 'S' => .System, 'A' => .Archive, _ => fail BadAttributes {} }
+        let flag: Attribute = match byte {
+            'R' => .ReadOnly,
+            'H' => .Hidden,
+            'S' => .System,
+            'A' => .Archive,
+            _ => fail BadAttributes {},
+        }
         if change.set.contains(flag) || change.clear.contains(flag) { fail BadAttributes {} }
         let _ = if sets { change.set.insert(flag) } else { change.clear.insert(flag) }
         has_letter = true

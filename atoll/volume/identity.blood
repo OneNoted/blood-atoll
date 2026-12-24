@@ -36,7 +36,8 @@ pub fn serial_text(serial: u32) -> str {
 priv fn printable(field: [u8]) -> str {
     let text = ""
     for byte in unpadded(field) {
-        if byte < ' ' || byte > '~' || byte == '\\' { text.push("\\x${std.text.fmt_hex_u64_upper(byte.to_u64(), 2)}") } else { text.push_byte(byte) }
+        if byte >= ' ' && byte <= '~' && byte != '\\' { text.push_byte(byte) }
+        else { text.push("\\x${std.text.fmt_hex_u64_upper(byte.to_u64(), 2)}") }
     }
     text
 }

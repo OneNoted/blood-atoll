@@ -1,6 +1,31 @@
 namespace atoll.cli
 
-priv const MANIFEST: str = "volume\tfloppy:720\t--label=TEST\ntime\t2024-06-30T06:02:09.10\ndir\t/docs\nfile\tdata/notes.txt\t/docs/My notes.txt\t+R\npin\t40\tdata/start.bin\t/START.BIN\nbad\t100\t2\n"
+priv const MANIFEST: str = """
+    volume\tfloppy:720\t--label=TEST
+    time\t2024-06-30T06:02:09.10
+    dir\t/docs
+    file\tdata/notes.txt\t/docs/My notes.txt\t+R
+    pin\t40\tdata/start.bin\t/START.BIN
+    bad\t100\t2
+    """
+
+priv const LAYOUT: str = """
+    FAT12     737280 bytes, 1440 sectors of 512, 713 clusters of 1024, 112 root slots
+
+    region\tfirst\tlast\tsectors\tbytes
+    reserved\t0\t0\t1\t512
+    fat1\t1\t3\t3\t1536
+    fat2\t4\t6\t3\t1536
+    root\t7\t13\t7\t3584
+    data\t14\t1439\t1426\t730112
+    """
+
+priv const PLAN: str = """
+    line\tkind\tsector\tclusters\truns\tbytes\tpath
+    3\tdir\t14\t1\t1\t0\t/docs
+    4\tfile\t16\t1\t1\t11\t/docs/My notes.txt
+    5\tpin\t40\t1\t1\t600\t/START.BIN
+    """
 
 priv fn atoll_in(line: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } {
     std.sys.Stdio.Capture.clear_stdout()
@@ -15,10 +40,11 @@ priv fn atoll_in(line: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Std
     }
 }
 
-priv fn output_of(line: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.Malformed } {
+priv fn shown(line: str) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.Malformed } {
     let status = atoll_in(line)
-    if status == 0 { return std.sys.Stdio.Capture.stdout_text()? }
-    "$status ${std.sys.Stdio.Capture.stdout_text()?}${std.sys.Stdio.Capture.stderr_text()?}"
+    let text = "${std.sys.Stdio.Capture.stdout_text()?}${std.sys.Stdio.Capture.stderr_text()?}"
+    if text.ends_with("\n") { text = text[..text.len() - 1].clone() }
+    if status == 0 { text } else { "[$status] $text" }
 }
 
 priv fn prepare() needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -31,32 +57,94 @@ priv fn prepare() needs { std.sys.Fs } fails { std.sys.IoError } {
 test "a manifest is planned, built and verified" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         prepare()?
-        let plan = output_of("build work/test.atoll")?
-        assert plan.starts_with("FAT12     737280 bytes, 1440 sectors of 512, 713 clusters of 1024, 112 root slots\n")
-        assert plan.ends_with("line\tkind\tsector\tclusters\truns\tbytes\tpath\n3\tdir\t14\t1\t1\t0\t/docs\n4\tfile\t16\t1\t1\t11\t/docs/My notes.txt\n5\tpin\t40\t1\t1\t600\t/START.BIN\n")
-        assert output_of("build work/test.atoll out.img")? == plan && std.sys.Fs.read("out.img")?.len() == 737_280
-        assert output_of("verify work/test.atoll out.img")? == "out.img matches in all 737280 bytes\n"
+        let plan = "$LAYOUT\n\n$PLAN"
+        assert shown("build work/test.atoll")? == plan && !std.sys.Fs.exists("out.img")?
+        assert shown("build work/test.atoll out.img")? == plan && std.sys.Fs.read("out.img")?.len() == 737_280
+        assert shown("verify work/test.atoll out.img")? == "out.img matches in all 737280 bytes"
         std.sys.Fs.write("work/data/notes.txt", std.bytes.of_str("some Notes\n"))?
-        assert output_of("verify work/test.atoll out.img")? == "1 out.img differs in 1 byte, the first at byte 8197, sector 16: 78 expected, 110 found\n"
-        assert output_of("build work/test.atoll out.img")? == "3 ${plan}out.img: File exists\n"
+        assert shown("verify work/test.atoll out.img")? ==
+            "[1] out.img differs in 1 byte, the first at byte 8197, sector 16: 78 expected, 110 found"
+        assert shown("build work/test.atoll out.img")? == "[3] $plan\nout.img: File exists"
+        assert shown("firmware work/test.atoll")?.contains("{ \"/START.BIN\", 600u, 1u, 1u },")
     }
 }
 
-test "an image is looked at from every side" {
+test "a volume is described as a whole" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         prepare()?
         let _ = atoll_in("build work/test.atoll a.img")
-        let info = output_of("info a.img")?
-        assert info.contains("label     TEST\nserial    4154-4F4C\n") && info.contains("content   2 files, 1 folder, 611 bytes\n") && info.contains("fat2\t4\t6\t3\t1536\n")
-        assert output_of("check a.img")? == "sound: 2 files, 1 folder, 611 bytes\n"
-        assert output_of("list a.img")? == "kind\tbytes\tflags\tmodified\tpath\ndir\t0\t----D-\t2024-06-30T06:02:08\t/docs\nfile\t600\t-----A\t2024-06-30T06:02:08\t/START.BIN\nfile\t11\tR----A\t2024-06-30T06:02:08\t/docs/My notes.txt\n"
-        assert output_of("stat a.img /docs/my_notes.txt")?.contains("alias     MYNOTE~1.TXT\n") && output_of("stat a.img /START.BIN")?.ends_with("0\t20480\t40\t1\t600\n")
-        assert output_of("get a.img /docs/MYNOTE~1.TXT")? == "some notes\n" && output_of("get a.img /docs/MYNOTE~1.TXT --from 5 --length 3")? == "not"
-        assert output_of("extents a.img /START.BIN --from 590")? == "file_byte\timage_byte\tsector\tclusters\tbytes\n590\t21070\t41\t1\t10\n"
-        assert output_of("map a.img --first 13 --count 4")? == "first\tlast\tsectors\tkind\tfile_byte\tbytes\tpath\n13\t13\t1\troot\t-\t-\t-\n14\t15\t2\tdir\t0\t1024\t/docs\n16\t16\t1\tfile\t0\t11\t/docs/My notes.txt\n"
-        assert output_of("sector a.img 41")?.starts_with("sector 41, image bytes 20992 to 21503: file\ncluster 15, sector 1 of 2 in it\n/START.BIN from byte 512 on, 88 bytes used\n\n00005200  07 07")
-        assert output_of("sector a.img 3")?.contains("table entries 682 to 714\n") && output_of("sector a.img 1440")? == "2 the volume has the sectors 0 to 1439\n"
-        assert output_of("fragments a.img")? == "free       724992 bytes in 3 places\nlargest    627712 bytes from sector 214 on\nscattered  0 files and 0 folders, with 0 breaks\nslack      1437 bytes at the ends of files\n"
+        assert shown("info a.img")? == """
+            FAT12     737280 bytes, 1440 sectors of 512, 713 clusters of 1024, 112 root slots
+            label     TEST
+            serial    4154-4F4C
+            made by   ATOLL, for 2 heads and 9 sectors per track
+            content   2 files, 1 folder, 611 bytes
+            free      724992 bytes in 708 clusters
+            used      3072 bytes in 3 clusters
+            bad       2048 bytes in 2 clusters
+
+            region\tfirst\tlast\tsectors\tbytes
+            reserved\t0\t0\t1\t512
+            fat1\t1\t3\t3\t1536
+            fat2\t4\t6\t3\t1536
+            root\t7\t13\t7\t3584
+            data\t14\t1439\t1426\t730112
+            """
+        assert shown("check a.img")? == "sound: 2 files, 1 folder, 611 bytes"
+        assert shown("fragments a.img")? == """
+            free       724992 bytes in 3 places
+            largest    627712 bytes from sector 214 on
+            scattered  0 files and 0 folders, with 0 breaks
+            slack      1437 bytes at the ends of files
+            """
+        assert shown("map a.img --first 13 --count 4")? == """
+            first\tlast\tsectors\tkind\tfile_byte\tbytes\tpath
+            13\t13\t1\troot\t-\t-\t-
+            14\t15\t2\tdir\t0\t1024\t/docs
+            16\t16\t1\tfile\t0\t11\t/docs/My notes.txt
+            """
+        assert shown("sector a.img 41")?.starts_with("""
+            sector 41, image bytes 20992 to 21503: file
+            cluster 15, sector 1 of 2 in it
+            /START.BIN from byte 512 on, 88 bytes used
+
+            00005200  07 07 07 07 07 07 07 07  07 07
+            """)
+        assert shown("sector a.img 3")?.contains("table entries 682 to 714\n")
+        assert shown("sector a.img 1440")? == "[2] the volume has the sectors 0 to 1439"
+    }
+}
+
+test "files are listed, explained and copied out" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        prepare()?
+        let _ = atoll_in("build work/test.atoll a.img")
+        assert shown("list a.img")? == """
+            kind\tbytes\tflags\tmodified\tpath
+            dir\t0\t----D-\t2024-06-30T06:02:08\t/docs
+            file\t600\t-----A\t2024-06-30T06:02:08\t/START.BIN
+            file\t11\tR----A\t2024-06-30T06:02:08\t/docs/My notes.txt
+            """
+        assert shown("stat a.img /docs/my_notes.txt")? == """
+            /docs/My notes.txt
+            alias     MYNOTE~1.TXT
+            flags     R----A
+            created   2024-06-30T06:02:09.10
+            modified  2024-06-30T06:02:08
+            accessed  2024-06-30
+            record    byte 7264, sector 14, slot 3, 1 slot for the long name
+            storage   11 bytes in 1024, 1013 unused
+
+            file_byte\timage_byte\tsector\tclusters\tbytes
+            0\t8192\t16\t1\t11
+            """
+        assert shown("get a.img /docs/MYNOTE~1.TXT")? == "some notes"
+        assert shown("get a.img /docs/MYNOTE~1.TXT --from 5 --length 3")? == "not"
+        assert shown("get a.img /START.BIN start --from 590")? == "start: 10 bytes"
+        assert std.sys.Fs.read("start")? == Vec.filled(10, 7)
+        assert shown("get a.img /START.BIN --from 601")? == "[2] /START.BIN has only 600 bytes"
+        assert shown("extents a.img /START.BIN --from 590")?.ends_with("\n590\t21070\t41\t1\t10")
+        assert shown("extents a.img /docs")?.ends_with("\n0\t7168\t14\t1\t1024")
     }
 }
 
@@ -64,15 +152,25 @@ test "every change makes a new image, and none without a name for it" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         prepare()?
         assert atoll_in("format fat16:4 0.img --label WORK --id 0123ABCD") == 0
-        assert output_of("mkdir 0.img /docs")?.starts_with("possible: would write ") && output_of("list 0.img")? == "kind\tbytes\tflags\tmodified\tpath\n"
-        for (i, line) in [(0u64, "mkdir IN /docs OUT"), (1, "put IN /docs/a_file.txt work/data/notes.txt OUT"), (2, "move IN /docs/a_file.txt /B.TXT OUT"), (3, "set IN /B.TXT OUT --attr=+H-A --at 2001-02-03T04:05:06"), (4, "put --replace IN /b.txt work/data/start.bin OUT"), (5, "remove IN /docs OUT"), (6, "label IN OUT --label DONE")] {
-            assert atoll_in(line.replace("IN", "$i.img").replace("OUT", "${i + 1}.img")) == 0
-        }
-        assert output_of("list 7.img")? == "kind\tbytes\tflags\tmodified\tpath\nfile\t600\t-H---A\t2001-02-03T04:05:06\t/B.TXT\n"
-        assert output_of("info 7.img")?.contains("label     DONE\nserial    0123-ABCD\n") && output_of("check 7.img")? == "sound: 1 file, 0 folders, 600 bytes\n"
-        assert output_of("compare 6.img 7.img --files")? == "the same: 1 file, 0 folders, 600 bytes\n" && output_of("compare 6.img 7.img")? == "1 label: \"WORK\" and \"DONE\"\n"
-        assert output_of("repack 7.img fat32:34 wide.img")?.contains("FAT32 ") && atoll_in("compare 7.img wide.img") == 0
-        assert output_of("remove 7.img /nope x.img")? == "2 7.img: there is no /nope\n" && !std.sys.Fs.exists("x.img")?
+        assert shown("mkdir 0.img /docs")? == "possible: would write 53248 bytes; name a new image to do it"
+        assert shown("list 0.img")? == "kind\tbytes\tflags\tmodified\tpath"
+        let changes = [
+            "mkdir IN /docs OUT"
+            "put IN /docs/a_file.txt work/data/notes.txt OUT"
+            "move IN /docs/a_file.txt /B.TXT OUT"
+            "set IN /B.TXT OUT --attr=+H-A --at 2001-02-03T04:05:06"
+            "put --replace IN /b.txt work/data/start.bin OUT"
+            "remove IN /docs OUT"
+            "label IN OUT --label DONE"
+        ]
+        for i in 0..changes.len() { assert atoll_in(changes[i].replace("IN", "$i.img").replace("OUT", "${i + 1}.img")) == 0 }
+        assert shown("list 7.img")?.ends_with("path\nfile\t600\t-H---A\t2001-02-03T04:05:06\t/B.TXT")
+        assert shown("info 7.img")?.contains("label     DONE\nserial    0123-ABCD\n")
+        assert shown("check 7.img")? == "sound: 1 file, 0 folders, 600 bytes"
+        assert shown("compare 6.img 7.img --files")? == "the same: 1 file, 0 folders, 600 bytes"
+        assert shown("compare 6.img 7.img")? == "[1] label: \"WORK\" and \"DONE\""
+        assert shown("repack 7.img fat32:34 wide.img")?.starts_with("FAT32 ") && atoll_in("compare 7.img wide.img") == 0
+        assert shown("remove 7.img /nope x.img")? == "[2] 7.img: there is no /nope" && !std.sys.Fs.exists("x.img")?
     }
 }
 
@@ -80,18 +178,24 @@ test "damage is named, repaired and recovered" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         prepare()?
         let _ = atoll_in("build work/test.atoll a.img")
-        let bytes = std.sys.Fs.read("a.img")?
-        let second = bytes.clone()
-        bytes[512 + 3] = 0
-        std.sys.Fs.write("bad.img", bytes)?
-        assert output_of("check bad.img")?.starts_with("1 damage: the two allocation tables differ in 1 byte, the first at table byte 3\n")
-        assert output_of("audit bad.img")?.contains("cluster\ttable_1\ttable_2\n2\t3840 (illegal)\tend\n")
-        assert output_of("repair bad.img good.img")?.starts_with("2 say what to trust") && atoll_in("repair bad.img good.img --table 2") == 0
-        assert std.sys.Fs.read("good.img")? == second
-        second[7 * 512 + 64] = 0xe5
-        std.sys.Fs.write("lost.img", second)?
-        assert output_of("lost lost.img")?.contains("\twhole\tclosed\n") && atoll_in("reconnect lost.img /FOUND found.img") == 0
-        assert output_of("list found.img")?.contains("/FOUND/CL0000") && atoll_in("check found.img") == 0
+        let good = std.sys.Fs.read("a.img")?
+        let bad = good.clone()
+        bad[512 + 3] = 0
+        std.sys.Fs.write("bad.img", bad)?
+        assert shown("check bad.img")?.starts_with("""
+            [1] damage: the two allocation tables differ in 1 byte, the first at table byte 3
+            damage: a table entry points nowhere: 3840 at cluster 2
+            """)
+        assert shown("list bad.img")?.ends_with("/START.BIN\natoll: bad.img is damaged, see atoll check")
+        assert shown("audit bad.img")?.ends_with("cluster\ttable_1\ttable_2\n2\t3840 (illegal)\tend")
+        assert shown("repair bad.img good.img")?.starts_with("[2] say what to trust")
+        assert atoll_in("repair bad.img good.img --table 2") == 0
+        assert std.sys.Fs.read("good.img")? == good
+        good[7 * 512 + 64] = 0xe5
+        std.sys.Fs.write("lost.img", good)?
+        assert shown("lost lost.img")?.contains("\twhole\tclosed") && atoll_in("reconnect lost.img /FOUND found.img") == 0
+        assert shown("list found.img")?.contains("/FOUND/CL0000") && atoll_in("check found.img") == 0
+        assert shown("rescue lost.img 700 x")? == "[2] lost.img: no lost chain starts at cluster 700"
     }
 }
 
@@ -108,11 +212,16 @@ test "partitions are listed, chosen and changed in place" {
             disk.push_bytes(std.sys.Fs.read("a.img")?)
         }
         std.sys.Fs.write("disk.img", disk)?
-        assert output_of("volumes disk.img")?.contains("2\t01\tno\t770048\t737280\tFAT12, sound, 2 files, 1 folder, 611 bytes\n")
-        assert output_of("list disk.img")? == "2 disk.img: several partitions hold a FAT volume, choose one: 1, 2\n"
+        assert shown("volumes disk.img")? == """
+            partition\ttype\tactive\tstart\tbytes\tcontent
+            1\t01\tno\t32768\t737280\tFAT12, sound, 2 files, 1 folder, 611 bytes
+            2\t01\tno\t770048\t737280\tFAT12, sound, 2 files, 1 folder, 611 bytes
+            """
+        assert shown("list disk.img")? == "[2] disk.img: several partitions hold a FAT volume, choose partition 1 or 2"
         assert atoll_in("remove disk.img /START.BIN next.img -p 2") == 0 && std.sys.Fs.read("next.img")?.len() == disk.len()
         assert atoll_in("import next.img one.img -p 1") == 0 && atoll_in("import next.img two.img -p 2") == 0
-        assert atoll_in("compare a.img one.img") == 0 && output_of("compare a.img two.img")? == "1 /START.BIN: only in the first image\n"
+        assert atoll_in("compare a.img one.img") == 0
+        assert shown("compare a.img two.img")? == "[1] /START.BIN: only in the first image"
     }
 }
 
@@ -122,19 +231,21 @@ test "what cannot be done is said on one line" {
         std.sys.Fs.write("empty", [])?
         std.sys.Fs.symlink("notes.txt", "work/data/link.txt")?
         std.sys.Fs.write("work/link.atoll", std.bytes.of_str("volume\tfloppy:720\nfile\tdata/link.txt\t/L"))?
-        assert output_of("info empty")? == "2 empty: not a FAT volume: shorter than a boot sector\n"
-        assert output_of("info nothing.img")? == "3 nothing.img: No such file or directory\n"
-        assert output_of("info work")? == "2 work is not a regular file\n"
-        assert output_of("build work/link.atoll")?.contains("is a link")
-        assert output_of("format floppy:100")? == "2 floppy:100: a floppy has 360, 720, 1200, 1440 or 2880 KiB\n"
-        assert output_of("format floppy:720 x.img --label A.B")? == "2 --label A.B: a misplaced space or dot\n"
+        assert shown("info empty")? == "[2] empty: not a FAT volume: shorter than a boot sector"
+        assert shown("info nothing.img")? == "[3] nothing.img: No such file or directory"
+        assert shown("info work")? == "[2] work is not a regular file"
+        assert shown("build work/link.atoll")? == "[2] work/data/link.txt is a link, and a manifest uses only what lies below its own folder"
+        assert shown("format floppy:100")? == "[2] floppy:100: a floppy has 360, 720, 1200, 1440 or 2880 KiB"
+        assert shown("format floppy:720 x.img --label A.B")? == "[2] --label A.B: a misplaced space or dot"
+        assert shown("label empty x.img")? == "[2] nothing to change: use --label, --clear or --id"
         assert atoll_in("nonsense") == 2 && atoll_in("get") == 2 && atoll_in("--help") == 0
     }
 }
 
 test "a page carries the volume as data and cannot be broken out of" {
     let page = page_of("{\"label\":\"</script><b>@@STYLE@@\"}")
-    assert page.contains("\\u003c/script>\\u003cb>@@STYLE@@") && page.starts_with("<!doctype html>") && page.contains(STYLE) && page.contains(SCRIPT)
+    assert page.starts_with("<!doctype html>") && page.contains(STYLE) && page.contains(SCRIPT)
+    assert page.contains("{\"label\":\"\\u003c/script>\\u003cb>@@STYLE@@\"}")
 }
 
 test "the page in the program is the one in the viewer folder" {

@@ -147,14 +147,14 @@ pub enum Command {
         disk: Disk,
         @cli.Command(positional: true, help: "New HTML file")
         out: str,
-        contents: Contents,
+        contents: Included,
     },
     @cli.Command(help: "Write everything about the volume as JSON")
     Snapshot {
         disk: Disk,
         @cli.Command(positional: true, help: "New JSON file; without it, it goes to standard output")
         out: Option<str>,
-        contents: Contents,
+        contents: Included,
     },
 
     @cli.Command(help: "Compare the spare copies of boot sector, FSInfo and allocation table")
@@ -231,7 +231,7 @@ pub struct Shape {
 }
 
 @derive(cli.Command)
-pub struct Contents {
+pub struct Included {
     @cli.Command(help: "Include the content of this file; may be repeated", value_name: "PATH", conflicts: "all")
     include: Vec<str>,
     @cli.Command(help: "Include every sector, also free space and deleted data")

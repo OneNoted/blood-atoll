@@ -50,6 +50,6 @@ test "the only FAT volume of a disk is found by itself" {
     row(mut image, 3, 1, 100, 720)
     assert locate(floppy, .None)?.slot == 0 && locate(image, .None)?.slot == 3
     row(mut image, 4, 1, 820, 720)
-    assert refusal(try locate(image, .None)) == "several partitions hold a FAT volume, choose one: 3, 4"
+    assert refusal(try locate(image, .None)) == "several partitions hold a FAT volume, choose partition 3 or 4"
     assert refusal(try locate(Vec.zeroed_u8(600), .None)) == "not a FAT volume: no boot sector signature"
 }

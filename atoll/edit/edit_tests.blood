@@ -2,7 +2,9 @@ namespace atoll
 
 priv const WIDTHS: [str; 3] = ["floppy:360", "fat16:4", "fat32:34"]
 
-priv fn put(mut image: Vec<u8>, path: str, content: [u8]) fails { Error } { change(mut image, volume_of(image)?.put(path, content, .Add)?) }
+priv fn put(mut image: Vec<u8>, path: str, content: [u8]) fails { Error } {
+    change(mut image, volume_of(image)?.put(path, content, .Add)?)
+}
 
 priv fn folder(mut image: Vec<u8>, path: str) fails { Error } { change(mut image, volume_of(image)?.make_folder(path)?) }
 
@@ -24,7 +26,8 @@ test "the unused end of a file is wiped, the next cluster is left alone" {
     std.slice.fill(mut image[33 * 512..40 * 512], 0xaa)
     put(mut image, "/X", [1, 2, 3])?
     let volume = Volume.open(image)?
-    assert volume.image[33 * 512 + 2] == 3 && volume.image[33 * 512 + 3..34 * 512].all({ byte => byte == 0 }) && volume.image[34 * 512] == 0xaa
+    assert volume.image[33 * 512 + 2] == 3 && volume.image[33 * 512 + 3..34 * 512].all({ byte => byte == 0 })
+    assert volume.image[34 * 512] == 0xaa
 }
 
 test "a removed file leaves neither name nor content behind" {
@@ -98,12 +101,18 @@ test "what cannot be written is refused with its path" {
     put(mut image, "/A/F", b"f")?
     change(mut image, volume_of(image)?.set("/A/F", AttributeChange.parse("+R")?, .None)?)
     let volume = volume_of(image)?
-    assert refusal(try volume.put("/A", b"", .Add)) == "/A already exists" && refusal(try volume.put("/a/f", b"", .Add)) == "/a/f already exists"
-    assert refusal(try volume.put("/A", b"", .Replace)) == "/A is a folder" && refusal(try volume.put("/A/F", b"", .Replace)) == "/A/F is read-only"
-    assert refusal(try volume.put("/A/F/x", b"", .Add)) == "/A/F is not a folder" && refusal(try volume.put("/no/x", b"", .Add)) == "there is no /no"
-    assert refusal(try volume.remove("/A")) == "the folder /A is not empty" && refusal(try volume.remove("/A/F")) == "/A/F is read-only"
+    assert refusal(try volume.put("/A", b"", .Add)) == "/A already exists"
+    assert refusal(try volume.put("/a/f", b"", .Add)) == "/a/f already exists"
+    assert refusal(try volume.put("/A", b"", .Replace)) == "/A is a folder"
+    assert refusal(try volume.put("/A/F", b"", .Replace)) == "/A/F is read-only"
+    assert refusal(try volume.put("/A/F/x", b"", .Add)) == "/A/F is not a folder"
+    assert refusal(try volume.put("/no/x", b"", .Add)) == "there is no /no"
+    assert refusal(try volume.remove("/A")) == "the folder /A is not empty"
+    assert refusal(try volume.remove("/A/F")) == "/A/F is read-only"
     assert refusal(try volume.put("/NUL.txt", b"", .Add)) == "\"NUL.txt\": DOS keeps this name for a device"
-    for path in ["/", "/a/", "/a//b", "relative", ""] { assert refusal(try volume.make_folder(path)).contains("is not a path from the root") }
+    for path in ["/", "/a/", "/a//b", "relative", ""] {
+        assert refusal(try volume.make_folder(path)).contains("is not a path from the root")
+    }
 }
 
 test "moving keeps times, attributes and content" {
@@ -132,7 +141,8 @@ test "a folder cannot move into itself, and nothing moves onto something else" {
     folder(mut image, "/C")?
     let volume = volume_of(image)?
     assert refusal(try volume.move_entry("/A", "/A/B/X")) == "/A cannot move into itself, to /A/B/X"
-    assert refusal(try volume.move_entry("/A", "/C")) == "/C already exists" && refusal(try volume.move_entry("/A", "/A")) == "/A already has that name"
+    assert refusal(try volume.move_entry("/A", "/C")) == "/C already exists"
+    assert refusal(try volume.move_entry("/A", "/A")) == "/A already has that name"
     change(mut image, volume_of(image)?.move_entry("/A", "/a")?)
     assert paths(Volume.open(image)?) == "/a /C /a/B"
 }
@@ -158,7 +168,8 @@ test "read-only entries change their time only when they become writable" {
     assert refusal(try volume_of(image)?.set("/DOC", AttributeChange {}, .Some(EPOCH))) == "/DOC is read-only"
     change(mut image, volume_of(image)?.set("/DOC", AttributeChange.parse("-R")?, .Some(Stamp.parse("2001-02-03T04:05:06")?))?)
     let record = volume_of(image)?.contents.entries[0].record.clone()
-    assert attribute_text(record.attributes) == "-----A" && record.modified.text(.Second) == "2001-02-03T04:05:06" && record.size == 3
+    assert attribute_text(record.attributes) == "-----A" && record.modified.text(.Second) == "2001-02-03T04:05:06"
+    assert record.size == 3
 }
 
 test "the label lives in the boot sector, its copy and the root directory" {
@@ -171,7 +182,8 @@ test "the label lives in the boot sector, its copy and the root directory" {
         assert named.faults.is_empty() && named.contents.label_text() == "RELEASE 2" && named.identity.serial == .Some(0x0123_abcd)
         change(mut image, volume_of(image)?.identify(.Clear, .None)?)
         let cleared = Volume.open(image)?
-        assert cleared.faults.is_empty() && cleared.contents.label.is_none() && paths(cleared) == "/FIRST /LAST" && cleared.identity.serial == .Some(0x0123_abcd)
+        assert cleared.faults.is_empty() && cleared.contents.label.is_none() && paths(cleared) == "/FIRST /LAST"
+        assert cleared.identity.serial == .Some(0x0123_abcd)
     }
 }
 

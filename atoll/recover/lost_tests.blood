@@ -23,7 +23,8 @@ test "a lost chain ends before clusters that are free, bad, in use or nowhere" {
 
 test "a loop with a way in is never whole" {
     let lost = volume_of(floppy_with([], [(2, to(3)), (3, to(4)), (4, to(3))]))?.lost_chains()
-    assert lost.len() == 2 && lost[1].start == .Shared && lost[1].end == .Loop(Cluster { id: 3 }) && !lost[0].is_whole() && !lost[1].is_whole()
+    assert lost.len() == 2 && lost[1].start == .Shared && lost[1].end == .Loop(Cluster { id: 3 })
+    assert !lost[0].is_whole() && !lost[1].is_whole()
 }
 
 test "a whole chain is rescued in the order of its links" {
@@ -32,7 +33,8 @@ test "a whole chain is rescued in the order of its links" {
     let volume = volume_of(image)?
     let bytes = volume.rescue(Cluster { id: 9 })?
     assert bytes.len() == 1536 && bytes[0] == 1 && bytes[512] == 2 && bytes[1024] == 3
-    assert refusal(try volume.rescue(Cluster { id: 3 })) == "no lost chain starts at cluster 3" && refusal(try volume.rescue(Cluster { id: 0 })).contains("cluster 0")
+    assert refusal(try volume.rescue(Cluster { id: 3 })) == "no lost chain starts at cluster 3"
+    assert refusal(try volume.rescue(Cluster { id: 0 })).contains("cluster 0")
     assert refusal(try volume.rescue(Cluster { id: 12 })).contains("not whole")
 }
 

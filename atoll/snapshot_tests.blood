@@ -10,13 +10,16 @@ priv fn documented() -> Vec<u8> fails { Error } {
 
 test "a snapshot names entries, parents and places" {
     let volume = volume_of(documented()?)?
-    let snapshot = volume.snapshot(.Nothing)?
-    assert snapshot.schema == "atoll/2" && snapshot.files == 2 && snapshot.directories == 1 && snapshot.payload == 9 && snapshot.problems.is_empty()
+    let snapshot = volume.snapshot(.Files([]))?
+    assert snapshot.schema == "atoll/2" && snapshot.files == 2 && snapshot.directories == 1 && snapshot.payload == 9
+    assert snapshot.problems.is_empty()
     let file = snapshot.entries[2].clone()
-    assert file.path == "/docs/b.txt" && file.id == 3 && file.parent == 1 && file.record == 33 * 512 + 2 * 32 && file.long_slots == 0
+    assert file.path == "/docs/b.txt" && file.id == 3 && file.parent == 1 && file.record == 33 * 512 + 2 * 32
+    assert file.long_slots == 0
     assert file.content == .None && snapshot.image.is_none()
     let json = std.json.encode(snapshot)
-    assert json.starts_with("{\"schema\":\"atoll/2\",\"label\":\"\",\"serial\":1096044364,\"oem\":\"ATOLL\",\"bits\":12,\"sectorBytes\":512,") && !json.contains("\"content\"") && !json.contains("\"image\"")
+    assert json.starts_with("{\"schema\":\"atoll/2\",\"label\":\"\",\"serial\":1096044364,\"oem\":\"ATOLL\",\"bits\":12,\"sectorBytes\":512,")
+    assert !json.contains("\"content\"") && !json.contains("\"image\"")
     let kinds = [span.kind for span in snapshot.spans]
     assert kinds == [.Reserved, .Fat1, .Fat2, .Root, .Dir, .File, .File, .Free]
 }
@@ -25,7 +28,8 @@ test "only chosen files are included" {
     let volume = volume_of(documented()?)?
     let snapshot = volume.snapshot(.Files(["/free"]))?
     assert snapshot.entries[1].content == .Some("ZnJlZQ==") && snapshot.entries[2].content == .None
-    assert refusal(try volume.snapshot(.Files(["/docs"]))) == "/docs is a folder" && refusal(try volume.snapshot(.Files(["/none"]))) == "there is no /none"
+    assert refusal(try volume.snapshot(.Files(["/docs"]))) == "/docs is a folder"
+    assert refusal(try volume.snapshot(.Files(["/none"]))) == "there is no /none"
 }
 
 test "a whole image is included without its empty sectors" {

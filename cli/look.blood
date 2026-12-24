@@ -17,17 +17,21 @@ pub fn show_info(volume: atoll.Volume) needs { std.sys.Stdio } fails { Fault } {
 
 pub fn layout_text(g: atoll.Geometry) -> str {
     let root = match g.root { .Slots(slots) => "$slots root slots", .Chain(first) => "root at cluster ${first.id}" }
-    "${g.width}     ${g.bytes()} bytes, ${g.sectors} sectors of ${g.sector_bytes}, ${g.clusters} clusters of ${g.cluster_bytes()}, $root"
+    let clusters = "${g.clusters} clusters of ${g.cluster_bytes()}"
+    "${g.width}     ${g.bytes()} bytes, ${g.sectors} sectors of ${g.sector_bytes}, $clusters, $root"
 }
 
 pub fn content_text(volume: atoll.Volume) -> str {
     let folders = volume.contents.entries.count { entry => entry.is_folder() }
     let bytes: u64 = 0
     for entry in volume.contents.entries { bytes += entry.record.size }
-    "${atoll.counted(volume.contents.entries.len() - folders, "file")}, ${atoll.counted(folders, "folder")}, ${atoll.counted(bytes, "byte")}"
+    let files = volume.contents.entries.len() - folders
+    "${atoll.counted(files, "file")}, ${atoll.counted(folders, "folder")}, ${atoll.counted(bytes, "byte")}"
 }
 
-priv fn clusters_text(g: atoll.Geometry, clusters: u64) -> str { "${clusters * g.cluster_bytes()} bytes in ${atoll.counted(clusters, "cluster")}" }
+priv fn clusters_text(g: atoll.Geometry, clusters: u64) -> str {
+    "${clusters * g.cluster_bytes()} bytes in ${atoll.counted(clusters, "cluster")}"
+}
 
 pub fn regions(g: atoll.Geometry) -> Table {
     let starts: Vec<(str, u64)> = [("reserved", 0)]
@@ -58,10 +62,16 @@ pub fn list(volume: atoll.Volume, long: bool) needs { std.sys.Stdio } fails { Fa
     let table = Table { columns }
     for entry in volume.contents.entries {
         let record = entry.record
-        let cells: Vec<str> = [if entry.is_folder() { "dir" } else { "file" }, "${record.size}", atoll.attribute_text(record.attributes), record.modified.text(.Second)]
+        let cells: Vec<str> = [
+            if entry.is_folder() { "dir" } else { "file" }, "${record.size}"
+            atoll.attribute_text(record.attributes), record.modified.text(.Second)
+        ]
         if long {
-            let first = if record.first is .Some(cluster) { "${cluster.id}" } else { "-" }
-            cells.append_move([record.created.text(.Centisecond), record.accessed.text(.Day), record.short.text(), first, "${entry.chain.len()}", "${entry.chain.runs.len()}"])
+            cells.append_move([
+                record.created.text(.Centisecond), record.accessed.text(.Day), record.short.text()
+                if record.first is .Some(cluster) { "${cluster.id}" } else { "-" }
+                "${entry.chain.len()}", "${entry.chain.runs.len()}"
+            ])
         }
         cells.push(entry.path.clone())
         table.rows.push(cells)
@@ -81,7 +91,7 @@ pub fn show_entry(volume: atoll.Volume, index: u64) needs { std.sys.Stdio } fail
     say("created   ${record.created.text(.Centisecond)}")?
     say("modified  ${record.modified.text(.Second)}")?
     say("accessed  ${record.accessed.text(.Day)}")?
-    say("record    byte $at, sector ${at / g.sector_bytes}, slot ${record.slot}, ${record.long_slots} slots for the long name")?
+    say("record    byte $at, sector ${at / g.sector_bytes}, slot ${record.slot}, ${atoll.counted(record.long_slots, "slot")} for the long name")?
     if entry.is_folder() { say("storage   $allocated bytes")? }
     else { say("storage   ${record.size} bytes in $allocated, ${allocated.saturating_sub(record.size)} unused")? }
     if entry.chain.is_empty() { return }
@@ -97,11 +107,9 @@ priv fn extents_table(g: atoll.Geometry, extents: [atoll.Extent]) -> Table {
     table
 }
 
-pub fn Opened.range(opened: Opened, index: u64, window: Window) -> (u64, u64) fails { Fault } {
+priv fn Opened.range(opened: Opened, index: u64, window: Window) -> (u64, u64) fails { Fault } {
     let entry = opened.volume.contents.entries[index]
-    let refusal: Fault = .Volume { path: opened.path.clone(), cause: .IsAFolder(entry.path.clone()) }
-    if entry.is_folder() { fail refusal }
-    let size = entry.record.size
+    let size = if entry.is_folder() { entry.chain.len() * opened.volume.geometry.cluster_bytes() } else { entry.record.size }
     let length = window.length ?? size.saturating_sub(window.from)
     if window.from > size || length > size - window.from { fail .Usage("${entry.path} has only $size bytes") }
     (window.from, window.from + length)
@@ -117,9 +125,11 @@ pub fn show_extents(opened: Opened, path: str, window: Window) needs { std.sys.S
 
 pub fn get(opened: Opened, path: str, window: Window, out: Option<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
     let index = opened.entry(path)?
+    let entry = opened.volume.contents.entries[index]
+    if entry.is_folder() { fail .Volume { path: opened.path.clone(), cause: .IsAFolder(entry.path.clone()) } }
     let (from, to) = opened.range(index, window)?
     let content = opened.volume.content(index)
-    if content.len() < to { fail .Usage("${opened.volume.contents.entries[index].path} is cut off after ${content.len()} bytes") }
+    if content.len() < to { fail .Usage("${entry.path} is cut off after ${content.len()} bytes") }
     let .Some(target) = out else { return print(content.view_of()[from..to])? }
     save_new(target, content.view_of()[from..to])?
     say("$target: ${to - from} bytes")?
@@ -162,7 +172,9 @@ pub fn show_sector(volume: atoll.Volume, number: u64) needs { std.sys.Stdio } fa
     let at = number * g.sector_bytes
     let (kind, path) = holding_text(volume, whole.holding)
     say("sector $number, image bytes $at to ${at + g.sector_bytes - 1}: $kind")?
-    if g.cluster_at(number) is .Some(cluster) { say("cluster ${cluster.id}, sector ${number - g.sector_of(cluster)} of ${g.cluster_sectors} in it")? }
+    if g.cluster_at(number) is .Some(cluster) {
+        say("cluster ${cluster.id}, sector ${number - g.sector_of(cluster)} of ${g.cluster_sectors} in it")?
+    }
     if whole.holding is .Table(_) { say(table_text(g, number - whole.start))? }
     let span = whole.cut(number, number + 1, g.sector_bytes)
     if path != "-" { say("$path from byte ${span.logical} on, ${span.bytes} bytes used")? }
@@ -208,8 +220,11 @@ pub fn show_fragments(volume: atoll.Volume) needs { std.sys.Stdio } fails { Faul
     let g = volume.geometry
     let found = volume.fragmentation()
     say("free       ${found.free * g.cluster_bytes()} bytes in ${atoll.counted(found.holes, "place")}")?
-    if found.largest is .Some(run) { say("largest    ${run.count * g.cluster_bytes()} bytes from sector ${g.sector_of(run.first)} on")? }
-    say("scattered  ${atoll.counted(found.files, "file")} and ${atoll.counted(found.folders, "folder")}, with ${atoll.counted(found.breaks, "break")}")?
+    if found.largest is .Some(run) {
+        say("largest    ${run.count * g.cluster_bytes()} bytes from sector ${g.sector_of(run.first)} on")?
+    }
+    let (files, folders) = (atoll.counted(found.files, "file"), atoll.counted(found.folders, "folder"))
+    say("scattered  $files and $folders, with ${atoll.counted(found.breaks, "break")}")?
     if found.worst is .Some(holding) { say("worst      ${holding_text(volume, holding).1} in ${found.most_runs} runs")? }
     say("slack      ${found.slack} bytes at the ends of files")?
 }

@@ -8,7 +8,8 @@ test "a floppy keeps its root directory in fourteen sectors" {
     let g = FLOPPY.settled()?
     assert g.width == .Fat12 && g.root_sector() == 19 && g.data_sector() == 33 && g.clusters == 2847
     assert g.sector_of(FIRST_CLUSTER) == 33 && g.sector_of(Cluster { id: 2848 }) == 2879
-    assert g.cluster_at(32) == .None && g.cluster_at(33) == .Some(FIRST_CLUSTER) && g.cluster_at(2879) == .Some(Cluster { id: 2848 })
+    assert g.cluster_at(32) == .None && g.cluster_at(33) == .Some(FIRST_CLUSTER)
+    assert g.cluster_at(2879) == .Some(Cluster { id: 2848 })
 }
 
 test "the number of clusters decides between FAT12 and FAT16" {
@@ -25,7 +26,9 @@ test "a table has room for two reserved entries as well" {
 }
 
 test "impossible shapes are named" {
-    for sectors in [0u64, 3, 255] { assert problem(Geometry { cluster_sectors: sectors, ..FLOPPY }) == .Some(.ClusterSectors(sectors)) }
+    for sectors in [0u64, 3, 255] {
+        assert problem(Geometry { cluster_sectors: sectors, ..FLOPPY }) == .Some(.ClusterSectors(sectors))
+    }
     assert problem(Geometry { sector_bytes: 0, ..FLOPPY }) == .Some(.SectorBytes(0))
     assert problem(Geometry { root: .Slots(17), ..FLOPPY }) == .Some(.RootSlots(17))
     assert problem(Geometry { reserved: 0, ..FLOPPY }) == .Some(.Reserved)
@@ -47,7 +50,8 @@ test "every plan reads back as the geometry it was made from" {
         let boot = blank.boot_sector()
         assert Geometry.read(boot)? == plan.geometry
         let identity = Identity.read(boot, plan.geometry.width)
-        assert identity.serial == .Some(0xff00_0001) && identity.oem == "ATOLL" && identity.label == .Some(Label.parse("WORK BENCH")?)
+        assert identity.serial == .Some(0xff00_0001) && identity.oem == "ATOLL"
+        assert identity.label == .Some(Label.parse("WORK BENCH")?)
     }
 }
 

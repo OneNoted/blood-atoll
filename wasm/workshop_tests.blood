@@ -19,14 +19,16 @@ test "an image is made, filled and read without files" {
     assert edited(mut image, "{\"edit\":\"set\",\"path\":\"/hi\",\"attributes\":\"+R\",\"at\":\"2024-02-29T11:03:05\"}", []) == "true"
     assert read(image, ANY_PARTITION, "/HI")? == b"hello".to_vec()
     let volume = survey(image, ANY_PARTITION).volume.get()?
-    assert volume.label == "PAGE" && [entry.path.clone() for entry in volume.entries] == ["/docs", "/hi"] && volume.entries[1].flags == "R----A"
+    assert volume.label == "PAGE" && [entry.path.clone() for entry in volume.entries] == ["/docs", "/hi"]
+    assert volume.entries[1].flags == "R----A"
 }
 
 test "refusals are answers, and leave the image alone" {
     let image = blank()
     let before = image.clone()
     assert edited(mut image, "{\"edit\":\"remove\",\"path\":\"/x\"}", []) == "there is no /x"
-    assert edited(mut image, "{\"edit\":\"explode\"}", []) == "this is not an edit" && edited(mut image, "", []) == "this is not an edit"
+    assert edited(mut image, "{\"edit\":\"explode\"}", []) == "this is not an edit"
+    assert edited(mut image, "", []) == "this is not an edit"
     assert edited(mut image, "{\"edit\":\"set\",\"path\":\"/x\",\"attributes\":\"R\",\"at\":null}", []).contains("is no change of R, H, S and A")
     assert edited(mut image, "{\"edit\":\"repair_table\",\"trusted\":2}", []).starts_with("nothing to repair")
     assert image == before

@@ -68,7 +68,9 @@ test "paths mix long names and aliases at every level" {
     change(mut image, volume_of(image)?.put("/North field/Ångström.txt", b"x", .Add)?)
     let volume = Volume.open(image)?
     assert volume.find("/northf~1/ÅNGSTRÖM.TXT") == .Some(1) && volume.find("/North field/_NGSTR~1.txt") == .Some(1)
-    for path in ["", "/", "North field", "/North field/", "/North field/Ångström.txt/x", "/nothing"] { assert volume.find(path) == .None }
+    for path in ["", "/", "North field", "/North field/", "/North field/Ångström.txt/x", "/nothing"] {
+        assert volume.find(path) == .None
+    }
 }
 
 test "the tables, their marks and the boot sector are checked against each other" {
@@ -92,7 +94,8 @@ test "FSInfo is advice, unless its signature is broken" {
     image.put_u32_le(512 + 488, 5)
     image.put_u32_le(512 + 492, 9_999_999)
     let volume = Volume.open(image)?
-    assert volume.is_sound() && volume.faults.len() == 2 && faults(volume).contains("claims 5 free clusters") && faults(volume).contains("outside")
+    assert volume.is_sound() && volume.faults.len() == 2 && faults(volume).contains("claims 5 free clusters")
+    assert faults(volume).contains("outside")
     image.put_u32_le(512 + 488, 0xffff_ffff)
     image.put_u32_le(512 + 492, 0xffff_ffff)
     assert Volume.open(image)?.faults.is_empty()
