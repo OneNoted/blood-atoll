@@ -106,6 +106,7 @@ fat2         80    143       64     32768
 root        144    207       64     32768
 data        208  65535    65328  33447936
 $ atoll repack reef.img fat32:64 card.img
+...
 $ atoll compare reef.img card.img
 the same: 21 files, 5 folders, 606605 bytes
 ```

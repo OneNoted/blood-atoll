@@ -1,160 +1,113 @@
 # Atoll
 
-A FAT disk image workshop in Blood. Build, inspect and check portable filesystems in regular files.
+Open, edit, check and repair FAT disk images: floppies, SD cards and USB sticks saved as a file, in the browser or on the command line.
 
-## Build
+[Try it live](https://onenoted.github.io/blood-atoll/) | [Docs](docs/commands.md) | [Releases](https://github.com/OneNoted/blood-atoll/releases) | [![CI](https://github.com/OneNoted/blood-atoll/actions/workflows/ci.yml/badge.svg)](https://github.com/OneNoted/blood-atoll/actions/workflows/ci.yml)
 
-Install [Blood](https://blood-lang.org), then:
+[![The web page with a floppy open: a round map of its clusters, one file in seven pieces marked in coral, the folders and a preview of that file beside it](docs/atoll.webp)](https://onenoted.github.io/blood-atoll/)
+
+## What you can do with it
+
+- **Get files off an old disk.** Drop the image on [the page](https://onenoted.github.io/blood-atoll/) and walk through its folders. Pictures, sounds and text open right there, and nothing is uploaded. In a script: `atoll get disk.img /DOCS/LETTER.TXT letter.txt`.
+- **Fill a disk for an emulator or a board.** Make an empty floppy, FAT16 or FAT32 image, add files, save it. [A manifest](docs/manifests.md) builds the same image every time, can pin a file to a sector and writes a C header that finds it.
+- **See where a file sits.** The map shows its clusters and the jumps between them. `atoll extents` prints them, and the [sector explorer](https://onenoted.github.io/blood-atoll/explore/) goes down to single bytes.
+- **Find damage and undo it.** `atoll check` names every problem, `atoll repair` writes the good copy of the allocation table over the bad one, `atoll reconnect` collects lost clusters. [How to go about it](docs/recovery.md).
+- **Move everything to another size.** `atoll repack old.img fat32:64 card.img` keeps names, dates and order, and `atoll compare` proves it.
+
+The image you open is never written to. Every change goes into a new file.
+
+## Install
+
+Open [the page](https://onenoted.github.io/blood-atoll/), there is nothing to install.
+
+For the command line, download `atoll-linux-x86_64.tar.gz`, `atoll-linux-arm64.tar.gz` or `atoll-macos-arm64.tar.gz` from the [latest release](https://github.com/OneNoted/blood-atoll/releases/latest) and unpack it:
 
 ```sh
+tar -xzf atoll-linux-x86_64.tar.gz
+atoll/atoll --help
+```
+
+Or build it with [Blood](https://blood-lang.org) and Clang:
+
+```sh
+curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
+export PATH="$HOME/.blood/bin:$PATH"
+git clone https://github.com/OneNoted/blood-atoll
+cd blood-atoll
 blood pkg update
 mkdir -p build
 blood build -o build/atoll
-build/atoll --help
 ```
 
-The commands below call the program `atoll`. An output is always a new file. Without a name for it, `format`, `build`, `repack` and every command that changes an image only show what they would do.
+## A first session
 
-## Build the buoy logger disk
+The page shows the disk of a made-up reef survey. "Save the image" there gives you `reef.img`, or a small Blood program computes it:
 
-```sh
-atoll build examples/buoy/buoy.atoll
-atoll build examples/buoy/buoy.atoll buoy.img
-atoll verify examples/buoy/buoy.atoll buoy.img
-atoll sector buoy.img 64
+```console
+$ blood build reef.main -o build/reef
+ok: built reef.main -> build/reef
+$ build/reef reef.img
+$ build/atoll extents reef.img '/Charts/Whole atoll.bmp'
+file_byte  image_byte  sector  clusters  bytes
+        0      102912     201        46  23552
+    23552      142848     279        31  15872
+    39424      176128     344        58  29696
+    69120      222720     435        24  12288
+    81408      252416     493        40  20480
+   101888      289792     566        35  17920
+   119808      325120     635        20   9882
+$ build/atoll repack reef.img floppy:720 small.img
+...
+free      107520 bytes in 105 clusters
+$ build/atoll compare reef.img small.img
+the same: 21 files, 5 folders, 606605 bytes
 ```
 
-The [deployment manifest](examples/buoy/buoy.atoll) puts a startup record at sector 64 and reserves two bad clusters. The [deployment guide](docs/releases/v0.7.0.md) covers tab-separated fields, source restrictions and placement rules.
+Now break one byte in the first of its two allocation tables:
 
-To read the pinned startup frame using the [C99 example](examples/buoy/reader.c), export the index and compile it alongside the reader. See the [firmware guide](docs/releases/v0.9.0.md) for the sector callback and memory limits.
-
-```sh
-atoll firmware examples/buoy/buoy.atoll station.h
-cc -std=c99 -I. examples/buoy/reader.c -o buoy-reader
-./buoy-reader <buoy.img >start.txt
-cmp examples/buoy/frame.txt start.txt
+```console
+$ cp reef.img bad.img
+$ printf '\0' | dd of=bad.img bs=1 seek=900 conv=notrunc status=none
+$ build/atoll check bad.img
+damage: the two allocation tables differ in 1 byte, the first at table byte 388
+damage: /Charts/Whole atoll.bmp shares cluster 3 with an earlier entry
+damage: 197 clusters in use without belonging to anything, from 259 on
+3 problems in 21 files, 5 folders, 606605 bytes
+$ build/atoll repair bad.img fixed.img --table 2
+fixed.img: a copy with 9216 bytes rewritten
+$ build/atoll compare reef.img fixed.img
+the same: 21 files, 5 folders, 606605 bytes
 ```
 
-## Explore an image offline
+## How it works
 
-```sh
-atoll view buoy.img buoy.html --all
-atoll view buoy.img selected.html --include /START.TXT
-atoll snapshot buoy.img inventory.json
-atoll get buoy.img /START.TXT --from 7 --length 10
-```
+The library takes the bytes of an image and returns values. Opening a volume reads its table and folders once and collects every fault it meets as a typed value, so a damaged disk opens like any other. An edit returns a `Draft`, a list of places and the bytes to write there. The command line writes it into a copy of the file, the page into its copy in memory.
 
-Open the HTML file locally to search names, inspect extents and jump between file bytes and physical sectors. The [explorer guide](docs/releases/v0.12.0.md) covers controls and the [JSON schema](docs/snapshot.md) describes the standalone index. Both formats default to metadata only. **`--all` includes free space, deleted records and slack.** Use it only on images you can disclose in full.
+If you want to read Blood, this split is the interesting part. A function that touches files has to say so with `needs { std.sys.Fs }`, and the compiler checks it. No function in `atoll/` has such a line, so the same code runs natively, in tests and as WebAssembly. Numbers that are easy to confuse have types: a `Cluster` is not a sector, and a table entry is a `Link` that is free, bad, the end, illegal or the next cluster.
 
-## Make a blank image
+| Folder | What is in it |
+| --- | --- |
+| [atoll/](atoll) | The library: `volume` reads, `edit` changes, `build` makes, `recover` repairs |
+| [cli/](cli) | The command line |
+| [wasm/](wasm) | The library for the browser |
+| [viewer/](viewer) | The sector explorer and the JavaScript binding |
+| [site/](site) | The web page, built by `mise run site` |
+| [examples/](examples) | The reef disk as a Blood program, and the disk of a buoy with a C reader |
 
-```sh
-atoll format floppy:1440 blank.img --label WORK
-atoll format fat16:32 --cluster 2048 --align 16 --slots 1024
-atoll format fat16:32 board.img --cluster 2048 --align 16 --slots 1024 --label BOARD --id 00000042
-atoll info board.img
-```
-
-For FAT32 inspection, formatting and extraction, see the [FAT32 guide](docs/releases/v0.8.0.md). Use `fat32:MIB` with 34 through 4095 MiB. All three families support edits, manifests and firmware indexes.
-
-Choose `floppy:KIB` with 360, 720, 1200, 1440 or 2880 KiB, or `fat16:MIB` with 4 through 2047 MiB. The [format guide](docs/releases/v0.2.0.md) covers alignment, clusters and table sizing. All profiles create nonbootable files with deterministic contents.
-
-## Populate a copy
-
-```sh
-atoll mkdir blank.img /docs folder.img
-atoll put folder.img /docs/notes.txt README.md ready.img
-atoll check ready.img
-atoll list ready.img
-atoll get ready.img /docs/notes.txt copy.txt
-cmp README.md copy.txt
-```
-
-Every edit creates a complete new image. Use `put --replace` to update an existing file. Use `remove IMAGE /PATH OUT` for a file or empty folder. See the [editing guide](docs/releases/v0.3.0.md) for allocation and free-space behavior. Use the [names and moves guide](docs/releases/v0.4.0.md) to work with long filenames, Unicode labels for files and directories, or DOS aliases.
-
-```sh
-atoll move ready.img /docs "/Field notes" renamed.img
-atoll list renamed.img
-```
-
-## Move a collection between disk sizes
-
-```sh
-atoll repack ready.img fat32:64
-atoll repack ready.img fat32:64 compact.img
-atoll compare ready.img compact.img
-```
-
-Every live file becomes contiguous. The [migration guide](docs/releases/v0.10.0.md) covers metadata, extent limits and the `--files` comparison mode. Repacking relocates pinned files. Use the original deployment manifest for hardware that expects fixed offsets.
-
-## Inventory and tag a build
-
-```sh
-atoll set ready.img /docs/notes.txt marked.img --at 2024-02-29T11:03:05.67 --attr=+R-A
-atoll stat marked.img /docs/notes.txt
-atoll label marked.img release.img --label RELEASE --id 0123ABCD
-atoll list release.img --long
-```
-
-See the [metadata guide](docs/releases/v0.5.0.md) for timestamp precision, read-only flags and label changes.
-
-## Examine an image
-
-Work in a trusted directory with stable regular files. Partitioned disk images work as well: `--partition N` chooses the volume. Leave the image unmounted and unchanged while a command runs. To try the tools without an existing disk, create a floppy with dosfstools and put a file on it with mtools.
-
-```sh
-mkfs.fat -C -n WORK work.img 1440
-mcopy -i work.img README.md ::/NOTES.TXT
-atoll info work.img
-atoll check work.img
-atoll list work.img
-atoll extents work.img /NOTES.TXT
-atoll get work.img /NOTES.TXT recovered.txt
-cmp README.md recovered.txt
-```
-
-Atoll never replaces a file and removes an output that it could not finish. Exit status 1 means that `check`, `audit`, `compare` or `verify` found something, 2 that the request makes no sense for this image, and 3 that a file could not be read or written.
-
-## Import a padded or partitioned image file
-
-```sh
-atoll volumes disk.img
-atoll list disk.img --partition 1
-atoll import disk.img selected.img --partition 1
-```
-
-Partitions 1 through 4 are the primary partitions of an MBR. Partition 0 is a volume that starts at byte zero, with padding behind it. The [import guide](docs/releases/v0.13.0.md) covers padding, boundaries and unsupported layouts.
-
-## Diagnose a damaged copy
-
-`check IMAGE` names every problem, and `list`, `get` and `view` work on damaged volumes as far as they can be read. `audit IMAGE` looks at both allocation tables and all boot sectors, `repair IMAGE OUT` with `--table N`, `--boot BYTE` or `--counts` writes the sound copy over the other one, and `lost IMAGE` lists chains that belong to no file. See the [recovery guide](docs/releases/v0.11.0.md) before restoring a mirror or exporting lost chains. Raw recovery can expose unrelated slack bytes.
-
-## Trace physical reads
-
-```sh
-atoll fragments ready.img
-atoll map ready.img --first 19 --count 32
-atoll sector ready.img 33
-atoll slice ready.img 1 9 allocation.bin
-```
-
-Sector numbers start at zero. The [sector guide](docs/releases/v0.6.0.md) explains ownership, fragmentation and raw extracts.
+`blood test` runs the tests. Four of them are properties: random edits compared with a simple model, damaged images, edits on images with harmless faults, and partition tables. `mise run oracle` lets fsck.fat, mkfs.fat, mtools and a C compiler judge the results, and `mise run page` uses the web page in headless Chromium.
 
 ## Limits
 
-| Resource | Accepted range |
-| --- | --- |
-| Image | FAT12, FAT16 or FAT32 volume, alone, padded or in a primary MBR partition |
-| Logical sector | 512, 1024, 2048 or 4096 bytes |
-| Cluster | Power of two sectors, up to 64 KiB |
-| Allocation tables | One or two, mirrored |
-| Entries | 65,536 files and folders, 65,536 slots in one folder |
-| Paths | Absolute, Unicode or DOS code page 850 aliases, up to 32 components and 1024 UTF-8 bytes |
+- FAT12, FAT16 and FAT32 only, alone or in a primary MBR partition. No exFAT, no GPT, no logical partitions.
+- Atoll works on image files. It neither reads a drive directly nor mounts anything.
+- An edit writes a complete copy of the image. The browser keeps the whole image in memory; 600 MB open in under a second on a desktop, for much more take the command line.
+- On the command line, new files are dated 1 January 1980, so that the same steps give the same bytes. `atoll set --at` changes that.
+- Short names use code page 850.
+- Blood is pre-alpha, and a new compiler can break the build. Keep your originals.
 
-The checker verifies allocation, directory links and VFAT name sequences. It skips deleted records. Boot code and file content are never executed. Atoll never writes partition tables, accesses raw devices or mounts filesystems.
+## More
 
-## Interoperability
-
-`mise run oracle` needs `mkfs.fat`, `fsck.fat`, mtools and a C compiler. It reads images made by mkfs.fat and mtools, lets them judge images that Atoll made and changed, and compiles the C header. `mise run page` tries the offline and the live explorer in Chromium.
-
-[Release notes](docs/releases/)
+- [Commands](docs/commands.md), [damage and repair](docs/recovery.md), [manifests and firmware](docs/manifests.md), [the library](docs/library.md), [snapshot JSON](docs/snapshot.md)
+- [Quarry](https://github.com/OneNoted/blood-quarry) runs SQL on the CSV files you find on such a disk.
+- [Strata](https://github.com/OneNoted/blood-strata) keeps sensor readings on bare flash chips, without a file system, and survives a pulled plug.
+- [All programs in this collection](https://github.com/OneNoted/blood-transfusions-boogaloo)
