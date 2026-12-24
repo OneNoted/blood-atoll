@@ -138,7 +138,7 @@ test "files are listed, explained and copied out" {
             file_byte\timage_byte\tsector\tclusters\tbytes
             0\t8192\t16\t1\t11
             """
-        assert shown("get a.img /docs/MYNOTE~1.TXT")? == "some notes"
+        assert shown("get a.img docs/MYNOTE~1.TXT")? == "some notes"
         assert shown("get a.img /docs/MYNOTE~1.TXT --from 5 --length 3")? == "not"
         assert shown("get a.img /START.BIN start --from 590")? == "start: 10 bytes"
         assert std.sys.Fs.read("start")? == Vec.filled(10, 7)
@@ -152,7 +152,7 @@ test "every change makes a new image, and none without a name for it" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture } {
         prepare()?
         assert atoll_in("format fat16:4 0.img --label WORK --id 0123ABCD") == 0
-        assert shown("mkdir 0.img /docs")? == "possible: would write 53248 bytes; name a new image to do it"
+        assert shown("mkdir 0.img /docs")? == "possible, with 49664 bytes rewritten; name a new image to do it"
         assert shown("list 0.img")? == "kind\tbytes\tflags\tmodified\tpath"
         let changes = [
             "mkdir IN /docs OUT"
@@ -186,7 +186,7 @@ test "damage is named, repaired and recovered" {
             [1] damage: the two allocation tables differ in 1 byte, the first at table byte 3
             damage: a table entry points nowhere: 3840 at cluster 2
             """)
-        assert shown("list bad.img")?.ends_with("/START.BIN\natoll: bad.img is damaged, see atoll check")
+        assert shown("list bad.img")?.ends_with("/docs/My notes.txt\natoll: bad.img is damaged, see atoll check")
         assert shown("audit bad.img")?.ends_with("cluster\ttable_1\ttable_2\n2\t3840 (illegal)\tend")
         assert shown("repair bad.img good.img")?.starts_with("[2] say what to trust")
         assert atoll_in("repair bad.img good.img --table 2") == 0

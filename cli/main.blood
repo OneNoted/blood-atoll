@@ -10,21 +10,21 @@ priv fn run(command: Command) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { 
         .Verify { manifest, image } => return verify(manifest, image)?,
         .Info { disk } => disk.look({ opened => show_info(opened.volume)? })?,
         .List { disk, long } => disk.look({ opened => list(opened.volume, long)? })?,
-        .Stat { disk, item } => disk.look({ opened => show_entry(opened.volume, opened.entry(item.path)?)? })?,
-        .Get { disk, item, window, out } => disk.look({ opened => get(opened, item.path, window, out)? })?,
-        .Extents { disk, item, window } => disk.look({ opened => show_extents(opened, item.path, window)? })?,
+        .Stat { disk, item } => disk.look({ opened => show_entry(opened.volume, opened.entry(item.full())?)? })?,
+        .Get { disk, item, window, out } => disk.look({ opened => get(opened, item.full(), window, out)? })?,
+        .Extents { disk, item, window } => disk.look({ opened => show_extents(opened, item.full(), window)? })?,
         .Map { disk, first, count } => disk.look({ opened => show_map(opened.volume, first, count)? })?,
         .Sector { disk, number } => disk.look({ opened => show_sector(opened.volume, number)? })?,
         .Slice { disk, first, count, out } => disk.look({ opened => slice(opened.volume, first, count, out)? })?,
         .Fragments { disk } => disk.look({ opened => show_fragments(opened.volume)? })?,
         .Put { disk, item, source, out, replace } => {
             let content = read_file(source, std.u32.MAX.to_u64())?
-            disk.change(out, { volume => try volume.put(item.path, content, if replace { .Replace } else { .Add }) })?
+            disk.change(out, { volume => try volume.put(item.full(), content, if replace { .Replace } else { .Add }) })?
         },
-        .Mkdir { disk, item, out } => disk.change(out, { volume => try volume.make_folder(item.path) })?,
-        .Remove { disk, item, out } => disk.change(out, { volume => try volume.remove(item.path) })?,
-        .Move { disk, item, to, out } => disk.change(out, { volume => try volume.move_entry(item.path, to) })?,
-        .Set { disk, item, out, attr, at } => set_entry(disk, item.path, attr, at, out)?,
+        .Mkdir { disk, item, out } => disk.change(out, { volume => try volume.make_folder(item.full()) })?,
+        .Remove { disk, item, out } => disk.change(out, { volume => try volume.remove(item.full()) })?,
+        .Move { disk, item, to, out } => disk.change(out, { volume => try volume.move_entry(item.full(), full_path(to)) })?,
+        .Set { disk, item, out, attr, at } => set_entry(disk, item.full(), attr, at, out)?,
         .Label { disk, out, label, clear, id } => relabel(disk, label, clear, id, out)?,
         .Format { shape, out, label, id } => format(shape, out, label, id)?,
         .Build { manifest, out } => build(manifest, out)?,
@@ -37,7 +37,7 @@ priv fn run(command: Command) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { 
         .Repair { disk, out, table, boot, counts } => repair(disk, chosen_repair(table, boot, counts)?, out)?,
         .Lost { disk } => disk.with({ opened => show_lost(opened.volume)? })?,
         .Rescue { disk, cluster, out } => disk.with({ opened => rescue(opened, cluster, out)? })?,
-        .Reconnect { disk, item, out } => disk.change(out, { volume => try volume.reconnect(item.path) })?,
+        .Reconnect { disk, item, out } => disk.change(out, { volume => try volume.reconnect(item.full()) })?,
     }
     0
 }

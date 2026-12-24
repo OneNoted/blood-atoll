@@ -7,6 +7,10 @@ pub struct Opened {
     pub volume: atoll.Volume
 }
 
+pub fn ItemPath.full(item: ItemPath) -> str { full_path(item.path) }
+
+pub fn full_path(path: str) -> str { if path.starts_with("/") { path.clone() } else { "/$path" } }
+
 pub fn Disk.with<R>(disk: Disk, body: Opened -> R fails E) -> R needs { std.sys.Fs } fails { Fault, E } {
     let map = map_image(disk.image)?
     defer { let _ = try map.close() }
@@ -44,7 +48,7 @@ pub fn Opened.entry(opened: Opened, path: str) -> u64 fails { Fault } { opened.s
 pub fn OutImage.save(out: OutImage, image: [u8], base: u64, draft: atoll.Draft) needs { std.sys.Fs, std.sys.Stdio } fails { Fault } {
     let bytes: u64 = 0
     for write in draft.writes { bytes += write.bytes.len() }
-    let .Some(path) = out.out else { return say("possible: would write $bytes bytes; name a new image to do it")? }
+    let .Some(path) = out.out else { return say("possible, with $bytes bytes rewritten; name a new image to do it")? }
     save_changed(path, image, base, draft)?
-    say("$path: wrote $bytes bytes over a copy")?
+    say("$path: a copy with $bytes bytes rewritten")?
 }

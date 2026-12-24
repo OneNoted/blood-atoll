@@ -35,7 +35,7 @@ pub fn import(opened: Opened, out: str) needs { std.sys.Fs, std.sys.Stdio } fail
 }
 
 pub fn Opened.snapshot(opened: Opened, contents: Included) -> str fails { Fault } {
-    let inclusion: atoll.Inclusion = if contents.all { .Everything } else { .Files(contents.include.clone()) }
+    let inclusion: atoll.Inclusion = if contents.all { .Everything } else { .Files([full_path(path) for path in contents.include]) }
     std.json.encode(opened.settled(try opened.volume.snapshot(inclusion))?)
 }
 
