@@ -122,7 +122,7 @@ body, h1, h2, h3, dd, p, dl { margin: 0 }
 header, main { width: min(94%, 1330px); margin: auto }
 header, .brand, .row, .tabs, .search, .legend, .legend span, .selection, footer, .node, .summary { display: flex; align-items: center }
 header { gap: 18px; border-bottom: 1px solid #5db8ab; padding: 18px 0 }
-.brand { font: 700 21px/1 system-ui; gap: 9px }
+.brand { font: 700 21px/1 system-ui; gap: 9px; color: inherit; text-decoration: none }
 .brand svg { width: 34px }
 .subtitle { border-left: 1px solid #5db8ab; padding-left: 18px; color: inherit }
 .open { background: var(--sea); color: #fff; border-radius: 7px; padding: 7px 12px; font-size: 13px; cursor: pointer }

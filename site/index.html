@@ -83,6 +83,7 @@
         <h2 id="label">Reef 1996</h2>
         <p class="shape" id="shape">FAT12, 1.4 MB, clusters of 512 bytes</p>
         <label class="partitions" id="partitions" hidden>Volume <select id="partition"></select></label>
+        <noscript><p>Opening an image here needs JavaScript. The <a href="#install">command line</a> does not.</p></noscript>
         <div class="tree" id="tree"></div>
       </section>
       <section class="chosen" id="chosen" aria-labelledby="path" hidden>
@@ -133,7 +134,7 @@
       <h2>Why a file ends up in pieces</h2>
       <p>A FAT disk is cut into clusters of equal size. A folder only knows the first cluster of a file. For the rest there is a table with one entry per cluster, and each entry holds the number of the next one.</p>
       <p>When you delete files, holes stay behind, and a larger file that comes later may have to fill several of them. That is what happened to the big chart on the example disk: after cluster 215 it goes on at 248. Lose that one entry, and everything behind it is lost.</p>
-      <p>This is why every FAT disk keeps the table twice, and why the scratched example can be repaired.</p>
+      <p>This is why nearly every FAT disk keeps the table twice, and why the scratched example can be repaired.</p>
     </div>
     <ol class="links" aria-label="Part of the allocation table of the example disk">
       <li class="ours"><b>213</b> next is 214</li>

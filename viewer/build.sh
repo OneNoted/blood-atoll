@@ -18,6 +18,7 @@ sed \
   -e 's|<style>@@STYLE@@</style>|<link rel="stylesheet" href="atlas.css">|' \
   -e 's|@@VOLUME@@|null|' \
   -e 's|<span class="subtitle">Volume explorer</span>|<a class="subtitle" href="../">Open and edit disks</a>|' \
+  -e 's|<div class="brand">|<a class="brand" href="../">|' -e '/^    Atoll$/{n;s|</div>|</a>|}' \
   -e '/<title>/{r viewer/head.html' -e 'd}' \
   -e 's|<script>@@SCRIPT@@</script>|<script src="atlas.js"></script><script type="module" src="open.js"></script>|' \
   viewer/frame.html > "$out/explore/index.html"
