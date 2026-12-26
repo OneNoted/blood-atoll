@@ -16,7 +16,7 @@ priv const DRAFTS: [u64; 9] = [46, 31, 58, 24, 40, 35, 27, 33, 41]
 priv const WHOLE: View = View { left: -5.4, top: 5.4, step: 0.03, wide: 360, tall: 360 }
 priv const PASSAGE_VIEW: View = View { left: -2.4, top: 3.75, step: 0.008, wide: 240, tall: 160 }
 
-priv fn text(lines: str) -> Vec<u8> { std.bytes.of_str("$lines\n".replace("\n", "\r\n")) }
+priv fn text(lines: str) -> Vec<u8> { std.text.into_bytes("$lines\n".replace("\n", "\r\n")).into_vec() }
 
 priv struct Disk { image: Vec<u8> }
 
