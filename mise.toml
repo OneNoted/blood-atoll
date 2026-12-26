@@ -2,7 +2,7 @@
 run = "blood check"
 
 [tasks.lint]
-run = "blood lint $(git ls-files '*.blood')"
+run = "blood lint"
 
 [tasks.test]
 run = "blood test"
