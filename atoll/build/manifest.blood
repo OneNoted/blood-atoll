@@ -95,7 +95,8 @@ pub fn Manifest.parse(text: str) -> Manifest fails { Error } {
 
 priv fn fields_of(line: str) -> Vec<str> fails { ManifestError } {
     if line.len() > MOST_LINE { fail .TooLong }
-    for byte in std.bytes.of_str(line) { if (byte < ' ' && byte != '\t') || byte == 127 { fail .Byte(byte) } }
+    let bytes: [u8] = line
+    for byte in bytes { if (byte < ' ' && byte != '\t') || byte == 127 { fail .Byte(byte) } }
     line.split("\t")
 }
 

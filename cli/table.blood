@@ -38,5 +38,5 @@ priv fn push_aligned(mut out: str, cells: [str], widths: [u64], table: Table) {
 }
 
 priv fn Table.is_numeric(table: Table, column: u64) -> bool {
-    table.rows.all { row => row[column] == "-" || std.bytes.of_str(row[column]).all({ byte => std.text.is_ascii_digit(byte) }) }
+    table.rows.all { row => row[column] == "-" || std.slice.all<u8>(row[column]) { byte => std.text.is_ascii_digit(byte) } }
 }

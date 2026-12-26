@@ -27,7 +27,8 @@ pub fn AttributeChange.parse(text: str) -> AttributeChange fails { BadAttributes
     let change = AttributeChange {}
     let sign: Option<bool> = .None
     let has_letter = false
-    for byte in std.bytes.of_str(std.text.ascii_upper_str(text)) {
+    let bytes: [u8] = text
+    for byte in bytes {
         if byte == '+' || byte == '-' {
             if sign.is_some() && !has_letter { fail BadAttributes {} }
             sign = .Some(byte == '+')
@@ -35,7 +36,7 @@ pub fn AttributeChange.parse(text: str) -> AttributeChange fails { BadAttributes
             continue
         }
         let .Some(sets) = sign else { fail BadAttributes {} }
-        let flag: Attribute = match byte {
+        let flag: Attribute = match std.text.ascii_upper(byte) {
             'R' => .ReadOnly,
             'H' => .Hidden,
             'S' => .System,

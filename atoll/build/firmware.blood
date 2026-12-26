@@ -47,7 +47,8 @@ pub fn Placement.c_header(p: Placement) -> str fails { Error } {
 
 priv fn c_string(text: str) -> str {
     let literal = "\""
-    for byte in std.bytes.of_str(text) {
+    let bytes: [u8] = text
+    for byte in bytes {
         if byte < ' ' || byte > '~' || byte == '"' || byte == '?' || byte == '\\' {
             literal.push("\\${byte >> 6}${byte >> 3 & 7}${byte & 7}")
         } else { literal.push_byte(byte) }
